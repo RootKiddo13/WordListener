@@ -1,0 +1,54 @@
+{
+  "manifest_version": 3,
+  "name": "WordListener",
+  "version": "1.0",
+  "description": "Seçilen İngilizce kelimeleri kaydeder, Türkçe anlamını ve örnek cümlesini gösterir.",
+  "icons": {
+    "16": "icons/logoicon.png",
+    "32": "icons/logoicon.png",
+    "48": "icons/logoicon.png",
+    "128": "icons/logoicon.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": "icons/logoicon.png"
+  },
+  "permissions": [
+    "contextMenus",
+    "scripting",
+    "activeTab",
+    "storage",
+    "notifications",
+    "tts",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "https://api.mymemory.translated.net/*",
+    "https://api.dictionaryapi.dev/*",
+    "https://translate.google.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content-script.js"],
+      "run_at": "document_end"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["icons/*"],
+      "matches": ["<all_urls>"]
+    }
+  ],
+  "commands": {
+    "ekle-kisayol": {
+      "suggested_key": {
+        "default": "Alt+Shift+W"
+      },
+      "description": "Seçili kelimeyi WordListener'a ekler"
+    }
+  }
+}

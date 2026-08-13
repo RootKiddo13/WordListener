@@ -1,0 +1,512 @@
+                            <!DOCTYPE html>
+                            <html lang="tr" data-theme="dark">
+                            <head>
+                                <meta charset="UTF-8">
+                                <title>WordListener</title>
+                                <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
+                                <link rel="stylesheet" href="styles.css">
+                                <script src="lib/jspdf.umd.min.js"></script>
+                                <script src="lib/jspdf.plugin.autotable.min.js"></script>
+                                <script src="lib/jspdf-init.js"></script>
+                            </head>
+                            <body>
+
+                                <!-- Title -->
+                                <div class="app-title">WordListener</div>
+                                <div class="title-divider"></div>
+
+                                <div class="header-wrapper">
+                                    <!-- Left Actions -->
+                                    <div class="left-actions">
+                                        <button id="tagFilterBtn" class="filter-btn-main" title="Etiket Filtresi"></button>
+                                        <button id="filterFavBtn" class="filter-btn-main" title="Sadece Favorileri Göster"></button>
+                                        <button id="hubBtn" class="filter-btn-main" title="WL Hub"></button>
+                                    </div>
+
+                                    <!-- Center Search -->
+                                    <div class="header-search">
+                                        <input type="text" id="search-input" class="search-input" placeholder="Ara..." autocomplete="off">
+                                    </div>
+
+                                    <!-- Right Actions -->
+                                    <div class="right-actions">
+                                        <button id="openSettingsBtn" title="Ayarlar"></button>
+                                        <button id="themeBtn" title="Tema değiştir"></button>
+                                        <button id="translateBtn" title="Çeviri"></button>
+                                    </div>
+                                </div>
+                                <!-- Tag Filter Strip (absolute, anchored to body, floats below header) -->
+                                <div id="tagFilterStrip" class="tag-filter-strip"></div>
+
+                                <!-- Translate Fullscreen Overlay -->
+                                <div id="translateOverlay" class="overlay translate-overlay" style="display: none;">
+                                    <div class="overlay-header">
+                                        <h2 class="overlay-title">Çeviri</h2>
+                                        <button class="overlay-close-btn" id="translateOverlayClose" title="Kapat">✕</button>
+                                    </div>
+
+                                    <!-- Language Selection Row -->
+                                    <div class="translate-lang-selector">
+                                        <div class="translate-lang-dropdown">
+                                            <button type="button" id="translateSourceLangBtn" class="translate-lang-btn" data-lang="en">
+                                                <span class="translate-lang-flag">🇬🇧</span>
+                                                <span class="translate-lang-name">EN</span>
+                                                <span class="translate-lang-arrow">▼</span>
+                                            </button>
+                                            <div class="translate-lang-dropdown-menu" id="translateSourceLangMenu">
+                                                <button type="button" class="translate-lang-option" data-lang="en" data-flag="🇬🇧">🇬🇧 English (EN)</button>
+                                                <button type="button" class="translate-lang-option" data-lang="tr" data-flag="🇹🇷">🇹🇷 Türkçe (TR)</button>
+                                                <button type="button" class="translate-lang-option" data-lang="de" data-flag="🇩🇪">🇩🇪 Deutsch (DE)</button>
+                                                <button type="button" class="translate-lang-option" data-lang="fr" data-flag="🇫🇷">🇫🇷 Français (FR)</button>
+                                                <button type="button" class="translate-lang-option" data-lang="es" data-flag="🇪🇸">🇪🇸 Español (ES)</button>
+                                                <button type="button" class="translate-lang-option" data-lang="it" data-flag="🇮🇹">🇮🇹 Italiano (IT)</button>
+                                                <button type="button" class="translate-lang-option" data-lang="ru" data-flag="🇷🇺">🇷🇺 Русский (RU)</button>
+                                                <button type="button" class="translate-lang-option" data-lang="ar" data-flag="🇸🇦">🇸🇦 العربية (AR)</button>
+                                            </div>
+                                        </div>
+
+                                        <button type="button" id="translateSwapLangBtn" class="translate-swap-lang-btn" title="Dilleri değiştir">⇄</button>
+
+                                        <div class="translate-lang-dropdown">
+                                            <button type="button" id="translateTargetLangBtn" class="translate-lang-btn" data-lang="tr">
+                                                <span class="translate-lang-flag">🇹🇷</span>
+                                                <span class="translate-lang-name">TR</span>
+                                                <span class="translate-lang-arrow">▼</span>
+                                            </button>
+                                            <div class="translate-lang-dropdown-menu" id="translateTargetLangMenu">
+                                                <button type="button" class="translate-lang-option" data-lang="en" data-flag="🇬🇧">🇬🇧 English (EN)</button>
+                                                <button type="button" class="translate-lang-option" data-lang="tr" data-flag="🇹🇷">🇹🇷 Türkçe (TR)</button>
+                                                <button type="button" class="translate-lang-option" data-lang="de" data-flag="🇩🇪">🇩🇪 Deutsch (DE)</button>
+                                                <button type="button" class="translate-lang-option" data-lang="fr" data-flag="🇫🇷">🇫🇷 Français (FR)</button>
+                                                <button type="button" class="translate-lang-option" data-lang="es" data-flag="🇪🇸">🇪🇸 Español (ES)</button>
+                                                <button type="button" class="translate-lang-option" data-lang="it" data-flag="🇮🇹">🇮🇹 Italiano (IT)</button>
+                                                <button type="button" class="translate-lang-option" data-lang="ru" data-flag="🇷🇺">🇷🇺 Русский (RU)</button>
+                                                <button type="button" class="translate-lang-option" data-lang="ar" data-flag="🇸🇦">🇸🇦 العربية (AR)</button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="overlay-content translate-overlay-content">
+                                        <div class="translate-engine-container">
+                                            <div class="translate-panels-row">
+                                                <!-- Left: English -->
+                                                <div class="translate-panel-half">
+                                                    <div class="translate-textarea-wrap">
+                                                        <textarea id="translateSource" class="translate-area" placeholder="Type here..." spellcheck="false"></textarea>
+                                                        <span class="char-counter">0 / 5000</span>
+                                                    </div>
+                                                    <div class="translate-area-actions translate-source-actions">
+                                                        <button type="button" id="translateSourceSoundBtn" class="translate-area-btn translate-action-btn translate-source-sound-btn" title="İngilizce dinle">
+                                                            <img src="icons/volume-up.png" alt="Ses" class="translate-action-icon-img">
+                                                        </button>
+                                                        <button type="button" id="translateSourceCopyBtn" class="translate-area-btn translate-action-btn translate-source-copy-btn" title="Kopyala">
+                                                            <img src="icons/copy-icon.png" alt="Kopyala" class="translate-action-icon-img">
+                                                        </button>
+                                                        <button type="button" id="translateSourceSaveBtn" class="translate-area-btn translate-action-btn translate-source-save-btn" title="Kaydet">
+                                                            <img src="icons/star-outline.png" alt="Kaydet" class="translate-action-icon-img translate-star-icon">
+                                                        </button>
+                                                    </div>
+                                                </div>
+
+                                                <!-- Swap button (centered between panels) -->
+                                                <button type="button" id="translateSwapBtn" class="translate-swap-btn" title="Dilleri değiştir">⇄</button>
+
+                                                <!-- Right: Turkish -->
+                                                <div class="translate-panel-half">
+                                                    <textarea id="translateTarget" class="translate-area" readonly placeholder="Translation"></textarea>
+                                                    <div class="translate-area-actions translate-target-actions">
+                                                        <button type="button" class="translate-area-btn translate-action-btn translate-history-toggle-btn" title="Son Çeviriler">
+                                                            <img src="icons/history.png" alt="Son Çeviriler" class="translate-action-icon-img">
+                                                        </button>
+                                                        <button type="button" id="translateTargetCopyBtn" class="translate-area-btn translate-action-btn translate-target-copy-btn" title="Kopyala">
+                                                            <img src="icons/copy-icon.png" alt="Kopyala" class="translate-action-icon-img">
+                                                        </button>
+                                                        <button type="button" id="translateTargetSoundBtn" class="translate-area-btn translate-action-btn translate-target-sound-btn" title="Türkçe dinle">
+                                                            <img src="icons/volume-up.png" alt="Ses" class="translate-action-icon-img">
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+
+                                            <!-- Translation History Dropdown - full width below panels -->
+                                            <div class="translate-history-dropdown" style="display: none;">
+                                                <div class="translate-history-header">
+                                                    <span class="translate-history-title">Son Çeviriler</span>
+                                                    <button class="translate-history-clear-btn" title="Temizle">Temizle</button>
+                                                </div>
+                                                <div class="translate-history-list">
+                                                    <!-- Items added dynamically -->
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                    <!-- WL PANEL BAŞLANGICI -->
+                                    <div id="hubPanel" class="hub-panel-overlay">
+
+                                    <div class="hub-panel-content">
+                                    <!-- Üst Kısım (Başlık ve Kapatma) -->
+                                    </div>
+                                    <div class="hub-panel-header">
+                                    <span class="hub-title">WL Komuta Merkezi</span>
+                                    <button id="closeHubBtn">✕</button>
+                                    </div>
+
+                                    <!-- İçerik Kısmı -->
+                                            <div class="hub-panel-body">
+                                        <div class="quiz-section-card">
+                                        <button id="hubQuizBtn">
+                                            <img id="hubQuizIcon" src="icons/quiz-dark.png" width="30" height="30">
+                                            Mini Quiz
+                                        </button>
+
+                                        <div id="quiz-mode-selector" class="quiz-mode-selector" role="region" aria-label="Mini Quiz modu" aria-hidden="true">
+                                            <button type="button" id="quizModeSavedBtn" class="quiz-mode-selector__btn">
+                                                Kayıtlı Kelimeler
+                                            </button>
+                                            <button type="button" id="quizModeFavoritesBtn" class="quiz-mode-selector__btn">
+                                                Favoriler
+                                            </button>
+                                            <div class="quiz-mode-cefr-wrap">
+                                                <div id="quizModeCefrBtn" class="quiz-mode-selector__btn quiz-mode-cefr-split" role="group" aria-label="CEFR quiz modu">
+                                                    <button type="button" id="quizModeCefrStart" class="quiz-mode-cefr-start">
+                                                        <span class="quiz-mode-cefr-label">CEFR words (A1)</span>
+                                                    </button>
+                                                    <button type="button" id="quizModeCefrToggle" class="quiz-mode-cefr-toggle" aria-expanded="false" aria-controls="quiz-cefr-mini-panel" aria-label="Quiz seviyesi seç">
+                                                        <span class="quiz-mode-cefr-arrow" aria-hidden="true">▼</span>
+                                                    </button>
+                                                </div>
+                                                <div id="quiz-cefr-mini-panel" class="quiz-cefr-mini-panel" aria-hidden="true">
+                                                    <p class="quiz-cefr-mini-panel__label">Quiz seviyesi seç</p>
+                                                    <div class="quiz-cefr-mini-panel__row" role="group" aria-label="Quiz seviyesi seç">
+                                                        <button type="button" class="quiz-cefr-mini-btn" data-quiz-cefr-level="A1">A1</button>
+                                                        <button type="button" class="quiz-cefr-mini-btn" data-quiz-cefr-level="A2">A2</button>
+                                                        <button type="button" class="quiz-cefr-mini-btn" data-quiz-cefr-level="B1">B1</button>
+                                                        <button type="button" class="quiz-cefr-mini-btn" data-quiz-cefr-level="B2">B2</button>
+                                                        <button type="button" class="quiz-cefr-mini-btn" data-quiz-cefr-level="C1">C1</button>
+                                                        <button type="button" class="quiz-cefr-mini-btn" data-quiz-cefr-level="C2">C2</button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div class="quiz-mode-tags-wrap">
+                                                <div id="quizModeTagsBtn" class="quiz-mode-selector__btn quiz-mode-tags-split" role="group" aria-label="Etiket quiz modu">
+                                                    <button type="button" id="quizModeTagsStart" class="quiz-mode-cefr-start">
+                                                        <span class="quiz-mode-tags-label">Etiketler</span>
+                                                    </button>
+                                                    <button type="button" id="quizModeTagsToggle" class="quiz-mode-cefr-toggle" aria-expanded="false" aria-controls="quiz-tags-mini-panel" aria-label="Etiket seç">
+                                                        <span class="quiz-mode-tags-arrow" aria-hidden="true">▼</span>
+                                                    </button>
+                                                </div>
+                                                <div id="quiz-tags-mini-panel" class="quiz-cefr-mini-panel" aria-hidden="true">
+                                                    <p class="quiz-cefr-mini-panel__label">Quiz etiketi seç</p>
+                                                    <div id="quiz-tags-chip-row" class="quiz-cefr-mini-panel__row" role="group" aria-label="Etiket seç">
+                                                        <span style="font-size:10px; color:var(--text-mute);">Yükleniyor…</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div id="quiz-global-count-row" class="quiz-global-count-row">
+                                                <span class="quiz-cefr-mini-panel__label">Soru Sayısı:</span>
+                                                <div class="quiz-cefr-mini-panel__row" role="group" aria-label="Soru sayısı seç">
+                                                    <button type="button" class="quiz-cefr-mini-btn" data-quiz-count="5">5</button>
+                                                    <button type="button" class="quiz-cefr-mini-btn" data-quiz-count="10">10</button>
+                                                    <button type="button" class="quiz-cefr-mini-btn" data-quiz-count="20">20</button>
+                                                    <button type="button" class="quiz-cefr-mini-btn" data-quiz-count="30">30</button>
+                                                    <button type="button" class="quiz-cefr-mini-btn" data-quiz-count="50">50</button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        </div>
+
+                                        <div class="match-section-card">
+                                            <button id="hubMatchBtn" type="button">
+                                                <img src="icons/y-intersection_16697657.png" width="30" height="30" alt="">
+                                                Word Match
+                                            </button>
+                                        </div>
+
+                                        <!-- CEFR controller area: starts compact, reveals random card on interaction -->
+                                        <div id="cefr-controller-area" class="cefr-controller-area">
+                                            <div class="cefr-section-card">
+                                                <button type="button" id="cefr-random-word-trigger" class="cefr-section-card__trigger">
+                                                    <img src="icons/random-word.png" width="30" height="30" alt="" aria-hidden="true">
+                                                    Rastgele Kelime
+                                                </button>
+                                                <div class="cefr-section-card__chips" aria-hidden="true">
+                                                    <div id="cefr-level-group" role="group" aria-label="CEFR seviyesi seç">
+                                                    <button type="button" class="cefr-level-btn" data-cefr-level="A1">A1</button>
+                                                    <button type="button" class="cefr-level-btn" data-cefr-level="A2">A2</button>
+                                                    <button type="button" class="cefr-level-btn" data-cefr-level="B1">B1</button>
+                                                    <button type="button" class="cefr-level-btn" data-cefr-level="B2">B2</button>
+                                                    <button type="button" class="cefr-level-btn" data-cefr-level="C1">C1</button>
+                                                    <button type="button" class="cefr-level-btn" data-cefr-level="C2">C2</button>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <div id="cefr-random-reveal" class="cefr-random-reveal" aria-hidden="true">
+                                                <!-- CEFR Random Word — learning-style card (demo content; logic TBD) -->
+                                                <div class="cefr-section-title">RASTGELE KELİME</div>
+                                                <article class="cefr-random-learning-card" aria-label="CEFR rastgele kelime kartı">
+                                                    <div class="cefr-random-learning-card__glow" aria-hidden="true"></div>
+                                                    <button type="button" class="cefr-random-learning-card__btn cefr-random-learning-card__nav cefr-random-learning-card__nav--prev" id="cefr-random-btn-prev" title="Önceki kelime" aria-label="Önceki kelime">
+                                                        <img src="icons/left-chevron.png" alt="" aria-hidden="true" class="cefr-random-learning-card__nav-icon">
+                                                    </button>
+                                                    <button type="button" class="cefr-random-learning-card__btn cefr-random-learning-card__nav cefr-random-learning-card__nav--next" id="cefr-random-btn-next" title="Sonraki kelime" aria-label="Sonraki kelime">
+                                                        <img src="icons/right-chevron-.png" alt="" aria-hidden="true" class="cefr-random-learning-card__nav-icon">
+                                                    </button>
+                                                    <div class="cefr-random-learning-card__content">
+                                                        <p class="cefr-random-learning-card__word" id="cefr-random-demo-word">serendipity</p>
+                                                        <p class="cefr-random-learning-card__meaning" id="cefr-random-demo-meaning">Tesadüfen güzel bir şey bulma</p>
+                                                        <div class="cefr-random-learning-card__actions" role="group" aria-label="Kelime eylemleri">
+                                                            <button type="button" class="cefr-random-learning-card__btn" id="cefr-random-btn-pronounce" title="Telaffuzu dinle" aria-label="Telaffuzu dinle">
+                                                                <span class="cefr-random-learning-card__btn-icon" aria-hidden="true"></span>
+                                                            </button>
+                                                            <button type="button" class="cefr-random-learning-card__btn" id="cefr-random-btn-save" title="Favorilere kaydet" aria-label="Favorilere kaydet">
+                                                                <span class="cefr-random-learning-card__btn-icon" aria-hidden="true"></span>
+                                                            </button>
+                                                            <button type="button" class="cefr-random-learning-card__btn" id="cefr-random-btn-random" title="Tüm seviyelerden rastgele kelime" aria-label="Tüm seviyelerden rastgele kelime">
+                                                                <span class="cefr-random-learning-card__btn-icon" aria-hidden="true"></span>
+                                                            </button>
+                                                            <button type="button" class="cefr-random-learning-card__btn" id="cefr-random-btn-new" title="Yeni kelime üret" aria-label="Yeni kelime üret">
+                                                                <span class="cefr-random-learning-card__btn-icon" aria-hidden="true"></span>
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </article>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                            </div>
+                            </div>
+                            <!-- WL PANEL BİTİŞ -->
+
+                                <!-- Search No Results (moved outside header) -->
+                                <div id="search-no-results" class="search-no-results" style="display: none;">Sonuç bulunamadı</div>
+
+                                <div id="word-list"></div>
+
+                                <div id="settings-overlay">
+                                    <div class="settings-header">
+                                        <span class="settings-title">Uygulama Ayarları</span>
+                                        <button id="closeSettingsBtn">✕</button>
+                                    </div>
+
+                                    <div class="panel-content">
+                                        <div class="settings-section">
+                                            <div class="section-label">GENEL</div>
+                                            <div class="setting-row">
+                                                <span class="setting-text">Okuma Hızı</span>
+                                                <div style="display:flex; align-items:center; gap:8px;">
+                                                    <input type="range" id="speechSpeed" min="0.5" max="2" step="0.1" value="1" style="width:80px;">
+                                                    <span id="speedValue" style="font-size:11px; min-width:25px;">1x</span>
+                                                </div>
+                                            </div>
+                                            <div class="setting-row">
+                                                <span class="setting-text">Ses Seviyesi</span>
+                                                <div style="display:flex; align-items:center; gap:8px;">
+                                                    <input type="range" id="pronunciationVolume" min="0" max="1" step="0.1" value="0.8" style="width:80px;">
+                                                    <span id="volumeValue" style="font-size:11px; min-width:28px;">80%</span>
+                                                </div>
+                                            </div>
+                                            <div class="setting-row">
+                                                <span class="setting-text">Bildirimleri Göster</span>
+                                                <label class="switch">
+                                                    <input type="checkbox" id="notifyToggle" checked>
+                                                    <span class="slider"></span>
+                                                </label>
+                                            </div>
+                                            <div class="setting-row">
+                                                <span class="setting-text">Kaynak siteyi göster</span>
+                                                <label class="switch">
+                                                    <input type="checkbox" id="showSourceDomainToggle">
+                                                    <span class="slider"></span>
+                                                </label>
+                                            </div>
+                                        </div>
+
+
+                                        <div class="settings-section">
+                                            <div class="section-label">VERİ YÖNETİMİ</div>
+                                            <div class="import-export-group">
+                                                <button class="action-btn" id="exportJson">
+                                                    <img src="icons/json-icon.png"> <span>JSON</span>
+                                                </button>
+                                                <button class="action-btn" id="exportMdBtn">
+                                                    <img src="icons/md-icon.png"> <span>MD</span>
+                                                </button>
+                                                <button class="action-btn" id="exportTxt">
+                                                    <img src="icons/txt-icon.png"> <span>TXT</span>
+                                                </button>
+                                                <button class="action-btn" id="exportPdfBtn">
+                                                    <img src="icons/pdf.png"> <span>PDF</span>
+                                                </button>
+                                            </div>
+                                            <label for="importFile" class="action-btn import-btn">
+                                                <img src="icons/import-icon.png">
+                                                <span>Veri İçe Aktar</span>
+                                                <input type="file" id="importFile" accept=".json,.txt" style="display:none;">
+                                            </label>
+                                            <button class="action-btn" id="openRecentlyDeletedBtn" style="margin-top:10px; width:100%; box-sizing:border-box;">
+                                                <img src="icons/history.png" width="20" height="20">
+                                                <span>Son Silinen Kelimeler</span>
+                                            </button>
+                                            <button class="action-btn" id="openRecentlyDeletedTagsBtn" style="margin-top:6px; width:100%; box-sizing:border-box;">
+                                                <img src="icons/deletedtags.png" width="20" height="20" onerror="this.style.display='none'">
+                                                <span>Son Silinen Etiketler</span>
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <button id="settingsBtn">
+                                        <img src="icons/keyboard.png" width="22" height="22">
+                                        Kısayolları Özelleştir
+                                    </button>
+                                </div>
+
+                                <div id="undo-toast">
+                                    <span>Çöpe atıldı.</span>
+                                    <button id="undoBtn" style="background:none; border:none; color:var(--undo-btn); cursor:pointer; font-weight:700;">GERİ AL</button>
+                                    <div id="undo-progress" style="position:absolute; bottom:0; left:0; height:3px; background:var(--progress-bg); width:0%;"></div>
+                                </div>
+
+                                    <!-- *****SON SİLİNEN KELİMELER OVERLAY***** -->
+                                    <div id="recently-deleted-overlay" class="recently-deleted-overlay" aria-hidden="true">
+                                        <div class="recently-deleted-panel">
+                                            <div class="recently-deleted-header">
+                                                <span class="recently-deleted-title">Son Silinen Kelimeler</span>
+                                                <button id="closeRecentlyDeletedBtn" class="recently-deleted-close" title="Kapat" aria-label="Kapat">✕</button>
+                                            </div>
+                                            <div id="recently-deleted-list" class="recently-deleted-list"></div>
+                                        </div>
+                                    </div>
+
+                                    <!-- *****SON SİLİNEN ETİKETLER OVERLAY***** -->
+                                    <div id="recently-deleted-tags-overlay" class="recently-deleted-overlay" aria-hidden="true">
+                                        <div class="recently-deleted-panel">
+                                            <div class="recently-deleted-header">
+                                                <span class="recently-deleted-title">Son Silinen Etiketler</span>
+                                                <button id="closeRecentlyDeletedTagsBtn" class="recently-deleted-close" title="Kapat" aria-label="Kapat">✕</button>
+                                            </div>
+                                            <div id="recently-deleted-tags-list" class="recently-deleted-list"></div>
+                                        </div>
+                                    </div>
+
+                                    <!-- *****ETİKET SİL ONAYI***** -->
+                                    <div id="tag-delete-confirm" role="dialog" aria-modal="true" aria-labelledby="tag-delete-confirm-title">
+                                        <div class="tag-delete-confirm__box">
+                                            <p class="tag-delete-confirm__title" id="tag-delete-confirm-title">Etiketi Sil</p>
+                                            <p class="tag-delete-confirm__msg" id="tag-delete-confirm-msg"></p>
+                                            <div class="tag-delete-confirm__btns">
+                                                <button type="button" class="tag-delete-confirm__btn tag-delete-confirm__btn--cancel" id="tagDeleteCancelBtn">Hayır</button>
+                                                <button type="button" class="tag-delete-confirm__btn tag-delete-confirm__btn--delete" id="tagDeleteConfirmBtn">Evet, Sil</button>
+                                            </div>
+                                            <div class="tag-delete-confirm__btns">
+                                                <button type="button" class="tag-delete-confirm__btn tag-delete-confirm__btn--delete-words" id="tagDeleteWordsBtn">Kelimeleri de Sil</button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- *****MİNİ QUİZ OVERLAY***** -->
+                                        <div id="quiz-overlay">
+
+                                        <div class="quiz-overlay-header" style="display:flex; align-items:center; justify-content:space-between; padding:15px 15px 12px; border-bottom:1px solid var(--border);">
+                                            <div style="display:flex; align-items:baseline; gap:7px;">
+                                                <span style="color:var(--accent); font-weight:700; font-size:15px;">Mini Quiz</span>
+                                                <span id="quiz-mode-subtitle"></span>
+                                            </div>
+                                            <button id="closeQuizBtn" style="background:none; border:none; color:var(--text-mute); font-size:20px; cursor:pointer;">✕</button>
+                                        </div>
+
+                                        <div class="quiz-overlay-body">
+
+                                        <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-mute);">
+                                    <span id="quiz-counter">Soru 1 / 5</span>
+                                    <span id="quiz-score-label" style="color:var(--btn-bg); font-weight:700;"></span>
+                                        </div>
+
+                                        <div style="height:4px; background:var(--surface); border-radius:4px; overflow:hidden;">
+                                            <div id="quiz-progress-fill" style="height:100%; width:0%; background:#8aadf4; border-radius:4px; transition:width 0.4s ease;"></div>
+                                        </div>
+
+                                        <div id="quiz-main">
+                                            <div id="quiz-question-box" style="background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:20px; text-align:center;">
+                                                <div style="font-size:11px; color:var(--text-mute); margin-bottom:8px;">Bu kelimenin anlamı nedir?</div>
+                                                <div id="quiz-word" style="font-size:24px; font-weight:700; color:var(--text-word); letter-spacing:-0.5px;"></div>
+                                            </div>
+
+                                            <div id="quiz-options"></div>
+
+                                            <div id="quiz-feedback" style="display:none; border-radius:10px; padding:10px 12px; border-left:3px solid #a6da95; background:var(--surface);">
+                                                <div id="quiz-feedback-title" style="font-size:11px; font-weight:700; margin-bottom:3px; color:#a6da95;"></div>
+                                                <div id="quiz-feedback-example" style="font-size:12px; color:var(--text-mute); font-style:italic;"></div>
+                                            </div>
+                                        </div>
+
+                                        <div id="quiz-nav">
+                                            <button id="quiz-prev-btn" class="quiz-nav-btn">
+                                                ← Önceki
+                                            </button>
+                                            <button id="quiz-next-btn" class="quiz-nav-btn">
+                                                Sonraki Soru →
+                                            </button>
+                                        </div>
+
+                                        <!-- Sonuç Ekranı -->
+                                        <div id="quiz-result" style="display:none; flex-direction:column; align-items:center; justify-content:center; gap:16px; text-align:center;">
+                                            <div style="font-size:48px;" id="quiz-result-emoji">🎉</div>
+                                            <div style="color:var(--text-word); font-size:20px; font-weight:700;" id="quiz-result-title"></div>
+                                            <div style="color:var(--text-mute); font-size:13px;" id="quiz-result-sub"></div>
+                                            <button id="quiz-restart-btn" style="background:#a6da95; color:#181926; border:none; border-radius:50px; padding:12px 32px; font-weight:800; font-size:13px; cursor:pointer; font-family:inherit;">
+                                            Tekrar Oyna
+                                            </button>
+                                        </div>
+
+                                        </div>
+
+                                        </div>
+
+                                <!-- Word Match Game Overlay -->
+                                <div id="match-game-overlay">
+                                    <div class="match-game-header">
+                                        <h2 class="match-game-title">Word Match</h2>
+                                        <button id="match-game-close-btn" class="match-game-close-btn" type="button">Close</button>
+                                    </div>
+                                    <div id="match-game-loading" class="match-game-loading" style="display:none;">
+                                        <span>Yükleniyor…</span>
+                                    </div>
+                                    <div id="match-game-grid">
+                                        <div id="match-game-words" class="match-game-column match-game-words-col"></div>
+                                        <div id="match-game-meanings" class="match-game-column match-game-meanings-col"></div>
+                                    </div>
+                                    <div id="match-game-result" class="match-game-result" style="display:none;">
+                                        <div class="match-game-result__emoji">🎉</div>
+                                        <div class="match-game-result__title">Well Done!</div>
+                                        <div class="match-game-result__sub">Tüm eşleşmeleri buldun.</div>
+                                        <button id="match-game-play-again-btn" class="match-game-play-again-btn" type="button">Play Again</button>
+                                    </div>
+                                </div>
+
+                                <script src="core.js"></script>
+                                <script src="cefr-widgets.js"></script>
+                                <script src="cefr-system.js"></script>
+                                <script src="theme-archive.js"></script>
+                                <script src="search.js"></script>
+                                <script src="translate.js"></script>
+                                <script src="api.js"></script>
+                                <script src="note-manager.js"></script>
+                                <script src="saved-words.js"></script>
+                                <script src="other-meanings.js"></script>
+                                <script src="detailed-meaning.js"></script>
+                                <script src="synonyms.js"></script>
+                                <script src="tags.js"></script>
+                                <script src="word-list-renderer.js"></script>
+                                <script src="quiz.js"></script>
+                                <script src="export-import.js"></script>
+                                <script src="events.js"></script>
+                                <script src="match-game.js"></script>
+                                <script src="init.js"></script>
+                            </body>
+                            </html>
