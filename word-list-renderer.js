@@ -1,5 +1,12 @@
 window.WL = window.WL || {};
 
+/**
+ * @module word-list-renderer
+ * @role Renders the main saved-word list with filters, inline features (tags, notes, synonyms, examples), card click routing, delete/undo, and favorite/TTS actions.
+ * @exposes WL.WordList
+ * @depends-on WL.State, WL.DOM, WL.API, WL.SavedWords, WL.RandomWordCard, WL.Search, WL.TagManager, WL.OtherMeanings, WL.escapeHtml, WL.renderContextHtml, WL.NoteManager, WL.Examples, WL.DetailedMeaning, WL.Synonyms, WL.playTts, WL.DeletedWords
+ */
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;

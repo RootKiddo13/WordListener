@@ -1,5 +1,12 @@
 window.WL = window.WL || {};
 
+/**
+ * @module api
+ * @role Chrome storage-backed word CRUD, translation, favorites, tags, example refresh, failed-translation repair, and shared HTML escaping/context rendering helpers.
+ * @exposes WL.API
+ * @depends-on WL.State, WL.DOM
+ */
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;

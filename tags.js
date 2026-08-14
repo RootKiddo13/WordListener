@@ -1,5 +1,12 @@
 window.WL = window.WL || {};
 
+/**
+ * @module tags
+ * @role Tag CRUD on words, filter strip UI, tag picker on cards, bulk tag deletion with confirmation, and coordination with deleted-word/tag archives.
+ * @exposes WL.TagManager
+ * @depends-on WL.State, WL.DOM, WL.escapeHtml, WL.API, WL.WordList, WL.showTagDeleteConfirm, WL.DeletedTags, WL.DeletedWords
+ */
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;

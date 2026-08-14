@@ -1,8 +1,11 @@
-// ═══════════════════════════════════════════════════════════════
-// WORDLISTENER POPUP — FIXED STATE MANAGEMENT
-// ═══════════════════════════════════════════════════════════════
-
 window.WL = window.WL || {};
+
+/**
+ * @module core
+ * @role Defines the popup's shared application state object and a one-time DOM element cache used by all other modules. Also provides global TTS playback and the tag-delete confirmation modal helper.
+ * @exposes WL.State, WL.DOM
+ * @depends-on WL.escapeHtml
+ */
 
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";

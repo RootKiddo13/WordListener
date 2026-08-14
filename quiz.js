@@ -1,5 +1,12 @@
 window.WL = window.WL || {};
 
+/**
+ * @module quiz
+ * @role Full-screen quiz overlay: builds question sets from saved, favorite, CEFR, or tag sources, scores answers, and applies theme-aware dynamic styles.
+ * @exposes WL.QuizEngine
+ * @depends-on WL.State, WL.DOM, WL.API, WL.QuizCefrMiniPanel, WL.CEFR, WL.QuizCountSelector, WL.escapeHtml
+ */
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;

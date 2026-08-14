@@ -1,5 +1,12 @@
 window.WL = window.WL || {};
 
+/**
+ * @module events
+ * @role Central DOM event wiring for settings, theme, filters, hub/quiz controls, export/import buttons, and word-list interactions; also exposes quiz section reveal and mode-selector FX helpers.
+ * @exposes WL.QuizSectionReveal, WL.QuizModeSelectorFX
+ * @depends-on WL.State, WL.DOM, WL.ThemeEngine, WL.WordList, WL.NoteManager, WL.DataManager, WL.QuizCefrMiniPanel, WL.syncQuizCefrLevelUI, WL.QuizEngine
+ */
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;

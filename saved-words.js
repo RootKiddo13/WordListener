@@ -1,5 +1,12 @@
 window.WL = window.WL || {};
 
+/**
+ * @module saved-words
+ * @role In-memory cache of words present in storage, used to sync save-star UI (including the CEFR random card) and toggle add/remove through the API layer.
+ * @exposes WL.SavedWords
+ * @depends-on WL.State, WL.DOM, WL.API, WL.WordList
+ */
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;

@@ -1,5 +1,12 @@
 window.WL = window.WL || {};
 
+/**
+ * @module export-import
+ * @role Exports the word list to JSON, TXT, Markdown, or PDF downloads and imports backup JSON back into storage via the API.
+ * @exposes WL.DataManager
+ * @depends-on WL.State, WL.DOM, WL.API, WL.WordList
+ */
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;

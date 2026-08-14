@@ -1,5 +1,12 @@
 window.WL = window.WL || {};
 
+/**
+ * @module detailed-meaning
+ * @role Fetches and caches a longer Turkish explanation per eligible word from dictionary definitions, rendered as an expandable detailed-meaning block on word cards.
+ * @exposes WL.DetailedMeaning
+ * @depends-on WL.State, WL.DOM, WL.escapeHtml
+ */
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;
