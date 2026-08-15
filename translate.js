@@ -1,5 +1,12 @@
 window.WL = window.WL || {};
 
+/**
+ * @module translate
+ * @role Standalone translate panel: language pair selection, debounced MyMemory translation with caching, TTS for source/target text, and save-to-word-list from translated results.
+ * @exposes WL.TranslateEngine
+ * @depends-on WL.State, WL.DOM, WL.playTts, WL.SavedWords, WL.API
+ */
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;

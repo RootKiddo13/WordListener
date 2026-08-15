@@ -1,5 +1,12 @@
 window.WL = window.WL || {};
 
+/**
+ * @module other-meanings
+ * @role Fetches and caches up to three short alternative Turkish meanings per eligible word (Free Dictionary + MyMemory), with expandable inline triggers on word cards.
+ * @exposes WL.OtherMeanings
+ * @depends-on WL.State, WL.DOM
+ */
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;

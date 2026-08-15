@@ -1,5 +1,12 @@
 window.WL = window.WL || {};
 
+/**
+ * @module note-manager
+ * @role Per-word notes stored alongside word entries: inline preview, expandable textarea input, auto-resize, and save/load via chrome.storage.
+ * @exposes WL.NoteManager
+ * @depends-on WL.State, WL.DOM, WL.escapeHtml, WL.WordList
+ */
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;

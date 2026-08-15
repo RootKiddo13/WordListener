@@ -180,6 +180,27 @@ chrome.commands.onCommand.addListener((command) => {
             });
         });
     }
+
+    if (command === "quick-translate") {
+        chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+            const tab = tabs && tabs[0];
+            if (!tab || typeof tab.id !== 'number') return;
+
+            chrome.tabs.sendMessage(
+                tab.id,
+                { action: 'toggleQuickTranslate' },
+                { frameId: 0 },
+                () => {
+                    if (chrome.runtime.lastError) {
+                        console.warn(
+                            'WordListener Quick Translate: message delivery failed:',
+                            chrome.runtime.lastError.message
+                        );
+                    }
+                }
+            );
+        });
+    }
 });
 
 const STORAGE_KEY = 'wordListenerWords';

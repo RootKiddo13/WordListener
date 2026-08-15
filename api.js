@@ -1,5 +1,12 @@
 window.WL = window.WL || {};
 
+/**
+ * @module api
+ * @role Chrome storage-backed word CRUD, translation, favorites, tags, example refresh, failed-translation repair, and shared HTML escaping/context rendering helpers.
+ * @exposes WL.API
+ * @depends-on WL.State, WL.DOM
+ */
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;
@@ -8,6 +15,7 @@ document.addEventListener("DOMContentLoaded", function () {
   // ── [API CLIENT] ───────────────────────────────────────────
   const API = (() => {
     const STORAGE_KEY = "wordListenerWords";
+    const ORDER_STORAGE_KEY = "wordListenerManualOrder";
 
     function storageGet(keys) {
       return new Promise((resolve, reject) => {
@@ -37,6 +45,48 @@ document.addEventListener("DOMContentLoaded", function () {
 
     async function saveWords(words) {
       await storageSet({ [STORAGE_KEY]: words });
+    }
+
+    async function getManualOrder() {
+      const result = await storageGet([ORDER_STORAGE_KEY]);
+      return Array.isArray(result[ORDER_STORAGE_KEY])
+        ? result[ORDER_STORAGE_KEY]
+            .filter((word) => typeof word === "string")
+            .map((word) => norm(word))
+            .filter(Boolean)
+        : [];
+    }
+
+    async function saveManualOrder(order) {
+      const seen = new Set();
+      const normalized = (Array.isArray(order) ? order : [])
+        .map((word) => norm(word))
+        .filter((word) => {
+          if (!word || seen.has(word)) return false;
+          seen.add(word);
+          return true;
+        });
+      await storageSet({ [ORDER_STORAGE_KEY]: normalized });
+    }
+
+    function sortWords(words, manualOrder) {
+      if (!manualOrder.length) {
+        return words
+          .slice()
+          .sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+      }
+
+      const rank = new Map(manualOrder.map((word, index) => [word, index]));
+      return words.slice().sort((a, b) => {
+        const aRank = rank.get(norm(a.word));
+        const bRank = rank.get(norm(b.word));
+        if (aRank === undefined && bRank === undefined) {
+          return (b.created_at || 0) - (a.created_at || 0);
+        }
+        if (aRank === undefined) return -1;
+        if (bRank === undefined) return 1;
+        return aRank - bRank;
+      });
     }
 
     function norm(w) {
@@ -330,9 +380,8 @@ document.addEventListener("DOMContentLoaded", function () {
     return {
       async listele() {
         const words = await getWordsRaw();
-        return words
-          .slice()
-          .sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+        const manualOrder = await getManualOrder();
+        return sortWords(words, manualOrder);
       },
       cevir,
       repairFailedTranslations,
@@ -345,6 +394,8 @@ document.addEventListener("DOMContentLoaded", function () {
       etiketEkle,
       etiketSil,
       etiketListele,
+      getManualOrder,
+      saveManualOrder,
     };
   })();
 

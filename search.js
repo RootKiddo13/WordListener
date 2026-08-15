@@ -1,5 +1,12 @@
 window.WL = window.WL || {};
 
+/**
+ * @module search
+ * @role Binds the permanent search input, keeps query text in shared state, and filters the word list by matching word or meaning substrings.
+ * @exposes WL.Search
+ * @depends-on WL.State, WL.DOM, WL.WordList
+ */
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;

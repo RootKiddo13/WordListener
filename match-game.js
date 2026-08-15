@@ -1,5 +1,12 @@
 window.WL = window.WL || {};
 
+/**
+ * @module match-game
+ * @role Prepares CEFR-level word–translation pairs and manages match-game overlay state (card selection, pairing logic, win detection) without owning list rendering.
+ * @exposes WL.MatchEngine
+ * @depends-on WL.State, WL.DOM, WL.CEFR, WL.API
+ */
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;

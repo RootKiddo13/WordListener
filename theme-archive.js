@@ -1,5 +1,12 @@
 window.WL = window.WL || {};
 
+/**
+ * @module theme-archive
+ * @role Applies and persists light/dark theme and related settings, and maintains chrome.storage archives for recently deleted words and tags with restore/permanent-delete UI panels.
+ * @exposes WL.ThemeEngine, WL.DeletedWords, WL.RecentlyDeleted, WL.DeletedTags, WL.RecentlyDeletedTags
+ * @depends-on WL.State, WL.DOM, WL.QuizEngine, WL.escapeHtml, WL.API, WL.WordList, WL.TagManager
+ */
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;

@@ -1,5 +1,12 @@
 window.WL = window.WL || {};
 
+/**
+ * @module cefr-system
+ * @role Loads and caches packaged CEFR word lists, manages the selected level in state and storage, and drives the random-word card (meaning fetch, save star, TTS, shuffle). Registers hooks consumed by CEFR UI widgets.
+ * @exposes WL.CEFR, WL.RandomWordCard
+ * @depends-on WL.State, WL.DOM, WL.CefrRandomWordHooks, WL.SavedWords, WL.API, WL.playTts
+ */
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;

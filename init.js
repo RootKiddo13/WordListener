@@ -1,5 +1,12 @@
 window.WL = window.WL || {};
 
+/**
+ * @module init
+ * @role Popup bootstrap: runs all module init() routines in a guarded sequence, renders the word list on load, and triggers failed-translation repair via the API.
+ * @exposes none
+ * @depends-on WL.State, WL.DOM, WL.RecentlyDeleted, WL.RecentlyDeletedTags, WL.ThemeEngine, WL.CefrSectionToggle, WL.QuizSectionReveal, WL.RandomWordCard, WL.CEFR, WL.QuizCefrMiniPanel, WL.QuizCountSelector, WL.QuizTagMiniPanel, WL.Search, WL.TranslateEngine, WL.TagManager, WL.WordList, WL.API
+ */
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;

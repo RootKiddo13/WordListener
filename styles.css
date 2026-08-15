@@ -660,6 +660,68 @@
                                         box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25); /* Gölgeyi daha derin yaptık */
                                     }
 
+                                    .manual-order-controls {
+                                        flex: 0 0 22px;
+                                        display: flex;
+                                        flex-direction: column;
+                                        align-items: center;
+                                        gap: 4px;
+                                        align-self: center;
+                                        margin: 0 8px 0 0;
+                                    }
+
+                                    .manual-order-btn {
+                                        width: 22px;
+                                        height: 20px;
+                                        padding: 0;
+                                        border: 1px solid rgba(165, 173, 203, 0.38);
+                                        border-radius: 5px;
+                                        background-color: rgba(73, 77, 100, 0.3);
+                                        background-repeat: no-repeat;
+                                        background-position: center;
+                                        background-size: 12px 12px;
+                                        color: var(--text-word);
+                                        font: 0/1 system-ui, sans-serif;
+                                        cursor: pointer;
+                                        opacity: 0.9;
+                                        transition: color 0.16s ease, opacity 0.16s ease,
+                                                    border-color 0.16s ease, background-color 0.16s ease;
+                                    }
+
+                                    .manual-order-btn:hover,
+                                    .manual-order-btn:focus-visible {
+                                        outline: none;
+                                        color: var(--ui-text, var(--text-word));
+                                        border-color: var(--accent);
+                                        background-color: rgba(138, 173, 244, 0.14);
+                                        opacity: 1;
+                                        box-shadow: 0 0 0 1px rgba(138, 173, 244, 0.12);
+                                    }
+
+                                    .manual-order-btn[data-order-direction="up"] {
+                                        background-image: url('icons/uparrow.png');
+                                    }
+
+                                    .manual-order-btn[data-order-direction="down"] {
+                                        background-image: url('icons/downarrow.png');
+                                    }
+
+                                    .manual-order-btn:disabled {
+                                        cursor: default;
+                                        opacity: 0.2;
+                                        pointer-events: none;
+                                    }
+
+                                    .word-item.manual-order-moved {
+                                        animation: manual-order-nudge 0.24s ease-out;
+                                    }
+
+                                    @keyframes manual-order-nudge {
+                                        0% { transform: translateY(0); }
+                                        45% { transform: translateY(-3px); }
+                                        100% { transform: translateY(0); }
+                                    }
+
                                     /* ── [METİN BOYUTLARI] ── */
                                     .word-text {
                                         font-size: 16px; /* Ana kelimeyi biraz büyüttük */

@@ -33,7 +33,7 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["content-script.js"],
+      "js": ["content-script.js", "quick-translate.js"],
       "run_at": "document_end"
     }
   ],
@@ -49,6 +49,12 @@
         "default": "Alt+Shift+W"
       },
       "description": "Seçili kelimeyi WordListener'a ekler"
+    },
+    "quick-translate": {
+      "suggested_key": {
+        "default": "Alt+T"
+      },
+      "description": "Quick Translate panelini açar"
     }
   }
 }

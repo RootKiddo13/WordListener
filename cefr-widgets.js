@@ -1,5 +1,12 @@
 window.WL = window.WL || {};
 
+/**
+ * @module cefr-widgets
+ * @role UI widgets for the CEFR section and quiz mini-panels: toggling the random-word card, level chips, question-count selector, and tag-based quiz launcher. Wires click handlers that delegate word loading and quiz starts to other modules.
+ * @exposes WL.CefrSectionToggle, WL.CefrRandomWordHooks, WL.QuizCefrMiniPanel, WL.QuizCountSelector, WL.QuizTagMiniPanel
+ * @depends-on WL.State, WL.DOM, WL.RandomWordCard, WL.CEFR, WL.QuizSectionReveal, WL.QuizEngine, WL.API, WL.escapeHtml
+ */
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;

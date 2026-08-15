@@ -1,5 +1,12 @@
 window.WL = window.WL || {};
 
+/**
+ * @module synonyms
+ * @role Loads synonym lists and bilingual example sentences for word cards via dictionary and translation APIs, with session/storage caching and shuffleable example display.
+ * @exposes WL.Synonyms
+ * @depends-on WL.State, WL.DOM, WL.escapeHtml, WL.API
+ */
+
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;
