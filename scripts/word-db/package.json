@@ -1,0 +1,6 @@
+{
+  "name": "word-listener-word-db",
+  "private": true,
+  "type": "module",
+  "description": "Build-time English word DB pipeline (SCOWL + frequency + CEFR + optional enrichment)"
+}

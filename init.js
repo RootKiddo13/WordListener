@@ -4,7 +4,7 @@ window.WL = window.WL || {};
  * @module init
  * @role Popup bootstrap: runs all module init() routines in a guarded sequence, renders the word list on load, and triggers failed-translation repair via the API.
  * @exposes none
- * @depends-on WL.State, WL.DOM, WL.RecentlyDeleted, WL.RecentlyDeletedTags, WL.ThemeEngine, WL.CefrSectionToggle, WL.QuizSectionReveal, WL.RandomWordCard, WL.CEFR, WL.QuizCefrMiniPanel, WL.QuizCountSelector, WL.QuizTagMiniPanel, WL.Search, WL.TranslateEngine, WL.TagManager, WL.WordList, WL.API
+ * @depends-on WL.State, WL.DOM, WL.WordData, WL.RecentlyDeleted, WL.RecentlyDeletedTags, WL.ThemeEngine, WL.CefrSectionToggle, WL.QuizSectionReveal, WL.RandomWordCard, WL.CEFR, WL.QuizCefrMiniPanel, WL.QuizCountSelector, WL.QuizTagMiniPanel, WL.Search, WL.TranslateEngine, WL.TagManager, WL.WordList, WL.API
  */
 
 document.addEventListener("DOMContentLoaded", function () {
@@ -14,6 +14,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   // ── [INITIALIZATION] ───────────────────────────────────────
   const initializers = [
+    ["WordData.init", () => WL.WordData.init()],
     ["RecentlyDeleted.init", () => WL.RecentlyDeleted.init()],
     ["RecentlyDeletedTags.init", () => WL.RecentlyDeletedTags.init()],
     ["ThemeEngine.init", () => WL.ThemeEngine.init()],

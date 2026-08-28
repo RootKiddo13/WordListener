@@ -1,0 +1,10 @@
+{
+  "name": "word-listener",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:word-db": "node scripts/word-db/build.mjs",
+    "build:word-db:enrich": "node scripts/word-db/build.mjs --enrich",
+    "build:word-db:deploy": "node scripts/word-db/build.mjs --deploy"
+  }
+}

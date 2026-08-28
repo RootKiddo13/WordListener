@@ -2,9 +2,9 @@ window.WL = window.WL || {};
 
 /**
  * @module cefr-system
- * @role Loads and caches packaged CEFR word lists, manages the selected level in state and storage, and drives the random-word card (meaning fetch, save star, TTS, shuffle). Registers hooks consumed by CEFR UI widgets.
+ * @role Loads and caches packaged CEFR word lists (via WL.WordData), manages the selected level in state and storage, and drives the random-word card (meaning fetch, save star, TTS, shuffle). Falls back to saved library words if packaged DB is unavailable.
  * @exposes WL.CEFR, WL.RandomWordCard
- * @depends-on WL.State, WL.DOM, WL.CefrRandomWordHooks, WL.SavedWords, WL.API, WL.playTts
+ * @depends-on WL.State, WL.DOM, WL.WordData, WL.CefrRandomWordHooks, WL.SavedWords, WL.API, WL.playTts
  */
 
 document.addEventListener("DOMContentLoaded", function () {
@@ -75,10 +75,23 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     /**
-     * Returns saved library words. Level is kept for UI compatibility only.
+     * Returns packaged CEFR words for the level.
+     * Falls back to saved library words if WordData is unavailable / empty.
      */
     async function loadWordsForLevel(level) {
       if (!isValidLevel(level)) return [];
+
+      try {
+        if (WL.WordData?.getWordsForLevel) {
+          const packaged = await WL.WordData.getWordsForLevel(level);
+          if (Array.isArray(packaged) && packaged.length > 0) {
+            return packaged;
+          }
+        }
+      } catch (err) {
+        console.error("CEFR packaged word load failed, falling back:", err);
+      }
+
       return loadSavedWords();
     }
 
