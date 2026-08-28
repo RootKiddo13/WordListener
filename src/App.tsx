@@ -81,7 +81,8 @@ import {
   withLocalizedMeaning,
 } from './meaning'
 import { findExplorerEntry, explorerEntries, type ExplorerEntry } from './explorer'
-import { getCatalogEntry, loadWordCatalog, loadWordCatalogEntries, resolveCefrLevel } from './word-catalog'
+import { getCatalogEntry, getCatalogSize, loadWordCatalog, loadWordCatalogEntries, resolveCefrLevel, type CefrLevel } from './word-catalog'
+import { ensureExplorerFeed, getExplorerFeed } from './explorer-feed'
 import { createPreset, loadPresets, savePresets, type PresetPool, type StudyPreset } from './presets'
 import { requestExtensionWords } from './extension-bridge'
 import { I18nProvider, createTranslator, languageLabelKey, localeTag, useI18n, useLocale, type MessageKey } from './i18n'
@@ -324,9 +325,12 @@ function App() {
 
   useEffect(() => {
     void loadWordCatalogEntries()
-      .then(() => setCatalogVersion((version) => version + 1))
+      .then(() => {
+        setCatalogVersion((version) => version + 1)
+        return ensureExplorerFeed({ targetLanguage: settings.targetLanguage })
+      })
       .catch(() => {})
-  }, [])
+  }, [settings.targetLanguage])
 
   useEffect(() => {
     saveManualOrder(manualOrder)
@@ -2738,9 +2742,23 @@ type ExplorerPageProps = {
   onSave: (entry: ExplorerEntry) => void
 }
 
-const EXPLORER_PAGE_SIZE = 48
 type ExplorerSavedFilter = 'all' | 'saved' | 'unsaved'
 type ExplorerSort = 'az' | 'za' | 'mix'
+type ExplorerCefrFilter = 'all' | CefrLevel
+
+function shuffleCatalogWords(words: string[], seed: number) {
+  const result = [...words]
+  let state = seed || 1
+  const next = () => {
+    state = (state * 1664525 + 1013904223) >>> 0
+    return state / 0x100000000
+  }
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(next() * (index + 1))
+    ;[result[index], result[swapIndex]] = [result[swapIndex], result[index]]
+  }
+  return result
+}
 
 function shuffleCatalogWords(words: string[], seed: number) {
   const result = [...words]
@@ -2762,13 +2780,15 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
   const [lookupEntry, setLookupEntry] = useState<ExplorerEntry | null>(null)
   const [lookupLoading, setLookupLoading] = useState(false)
   const [lookupError, setLookupError] = useState('')
-  const [catalog, setCatalog] = useState<string[]>([])
+  const [catalog, setCatalog] = useState<string[]>(() => getExplorerFeed()?.words ?? [])
   const [catalogSaved, setCatalogSaved] = useState<ExplorerSavedFilter>('all')
-  const [catalogSort, setCatalogSort] = useState<ExplorerSort>('az')
+  const [catalogSort, setCatalogSort] = useState<ExplorerSort>('mix')
+  const [catalogCefr, setCatalogCefr] = useState<ExplorerCefrFilter>('all')
   const [mixSeed, setMixSeed] = useState(1)
   const [catalogMenuId, setCatalogMenuId] = useState<string | null>(null)
-  const [catalogMeanings, setCatalogMeanings] = useState<Record<string, string>>({})
-  const [catalogVisibleCount, setCatalogVisibleCount] = useState(EXPLORER_PAGE_SIZE)
+  const [catalogMeanings, setCatalogMeanings] = useState<Record<string, string>>(() => getExplorerFeed()?.meanings ?? {})
+  const [catalogRefreshing, setCatalogRefreshing] = useState(false)
+  const [catalogTotal, setCatalogTotal] = useState(getCatalogSize())
   const savedKeys = useMemo(
     () => new Set(savedWords.map((word) => word.word.toLocaleLowerCase())),
     [savedWords],
@@ -2800,30 +2820,17 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
       const isSaved = savedKeys.has(key)
       const matchesSaved = catalogSaved === 'all' || (catalogSaved === 'saved' ? isSaved : !isSaved)
       if (!matchesSaved) return false
-      if (!normalizedQuery) return true
-      if (key.includes(normalizedQuery)) return true
-      // Meaning search only when user typed a query (avoids 72k lookups on every meaning fetch)
-      const meaning = resolveCatalogMeaning(word).toLocaleLowerCase()
-      return meaning.includes(normalizedQuery)
+      if (catalogCefr !== 'all' && resolveCefrLevel(word) !== catalogCefr) return false
+      return true
     })
 
     if (catalogSort === 'mix') return shuffleCatalogWords(filtered, mixSeed)
     if (catalogSort === 'za') return [...filtered].sort((left, right) => right.localeCompare(left))
-    // Catalog export is frequency-ordered; sort A–Z once for display
     return [...filtered].sort((left, right) => left.localeCompare(right))
-  }, [
-    catalog,
-    catalogSaved,
-    catalogSort,
-    mixSeed,
-    normalizedQuery,
-    // Only re-filter on meaning changes when searching by meaning
-    normalizedQuery ? resolveCatalogMeaning : null,
-    savedKeys,
-  ])
+  }, [catalog, catalogCefr, catalogSaved, catalogSort, mixSeed, savedKeys])
 
-  const visibleCatalog = filteredCatalog.slice(0, catalogVisibleCount)
-  const hasCatalogFilters = catalogSaved !== 'all' || catalogSort !== 'az'
+  const visibleCatalog = filteredCatalog
+  const hasCatalogFilters = catalogSaved !== 'all' || catalogSort !== 'mix' || catalogCefr !== 'all'
   const featuredSuggestions = useMemo(() => {
     if (!normalizedQuery) return entries
     return entries.filter((candidate) => candidate.word.toLocaleLowerCase().includes(normalizedQuery))
@@ -2841,46 +2848,71 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
     { value: 'mix', label: t('explorer.sortMix') },
   ], [t])
 
+  const cefrOptions = useMemo<FilterMenuOption[]>(() => [
+    { value: 'all', label: t('filter.all') },
+    { value: 'A1', label: 'A1' },
+    { value: 'A2', label: 'A2' },
+    { value: 'B1', label: 'B1' },
+    { value: 'B2', label: 'B2' },
+    { value: 'C1', label: 'C1' },
+    { value: 'C2', label: 'C2' },
+  ], [t])
+
   useEffect(() => {
     if (catalogSort !== 'mix') return
     setMixSeed((seed) => seed + 1)
-  }, [catalogSort, catalogSaved, normalizedQuery])
+  }, [catalogSort, catalogSaved, catalogCefr])
 
   useEffect(() => {
     let cancelled = false
-    void loadWordCatalogEntries()
-      .then((entries) => {
+    setCatalogTotal(getCatalogSize())
+    const existing = getExplorerFeed()
+    if (existing && existing.targetLanguage === settings.targetLanguage) {
+      setCatalog(existing.words)
+      setCatalogMeanings((current) => ({ ...existing.meanings, ...current }))
+      setCatalogTotal(getCatalogSize() || existing.words.length)
+    }
+
+    void ensureExplorerFeed({ targetLanguage: settings.targetLanguage })
+      .then((feed) => {
         if (cancelled) return
-        const words = entries.map((entry) => entry.word)
-        const seeded: Record<string, string> = {}
-        for (const entry of entries) {
-          if (entry.meaning) seeded[entry.word.toLocaleLowerCase()] = entry.meaning
-        }
         startTransition(() => {
-          setCatalog(words)
-          if (Object.keys(seeded).length) {
-            setCatalogMeanings((current) => ({ ...seeded, ...current }))
-          }
+          setCatalog(feed.words)
+          setCatalogMeanings((current) => ({ ...feed.meanings, ...current }))
+          setCatalogTotal(getCatalogSize() || feed.words.length)
         })
       })
       .catch(() => {
         if (cancelled) return
         void loadWordCatalog()
           .then((words) => {
-            if (!cancelled) startTransition(() => setCatalog(words))
+            if (!cancelled) startTransition(() => setCatalog(words.slice(0, 53)))
           })
           .catch(() => {
             if (!cancelled) setCatalog([])
           })
       })
+
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [settings.targetLanguage])
 
-  useEffect(() => {
-    setCatalogVisibleCount(EXPLORER_PAGE_SIZE)
-  }, [normalizedQuery, catalogSaved, catalogSort])
+  async function refreshCatalog() {
+    setCatalogRefreshing(true)
+    try {
+      const feed = await ensureExplorerFeed({
+        targetLanguage: settings.targetLanguage,
+        refresh: true,
+      })
+      setCatalog(feed.words)
+      setCatalogMeanings((current) => ({ ...feed.meanings, ...current }))
+      setCatalogTotal(getCatalogSize() || feed.words.length)
+      setMixSeed((seed) => seed + 1)
+    } finally {
+      setCatalogRefreshing(false)
+    }
+  }
 
   const meaningRequestKeys = useRef(new Set<string>())
 
@@ -3092,13 +3124,25 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
       <div className="explorer-catalog">
         <div className="explorer-catalog-heading">
           <p className="section-label">{t('explorer.catalog')}</p>
-          <span>{t('explorer.catalogCount', { count: filteredCatalog.length })}</span>
+          <div className="explorer-catalog-heading-actions">
+            <span>{t('explorer.catalogCount', { count: catalogTotal || catalog.length })}</span>
+            <button
+              type="button"
+              className="text-link explorer-catalog-refresh"
+              onClick={() => { void refreshCatalog() }}
+              disabled={catalogRefreshing}
+              aria-label={t('explorer.refreshAria')}
+            >
+              {t('explorer.refresh')}
+            </button>
+          </div>
         </div>
         <div className="library-controls explorer-catalog-controls">
           <div className="filter-group">
             <button className={`filter-pill ${!hasCatalogFilters ? 'selected' : ''}`} onClick={() => {
               setCatalogSaved('all')
-              setCatalogSort('az')
+              setCatalogSort('mix')
+              setCatalogCefr('all')
             }}>◎ {t('filter.all')}</button>
             <FilterMenu
               menuId="explorer-saved"
@@ -3112,10 +3156,21 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
               onOpenMenuIdChange={setCatalogMenuId}
             />
             <FilterMenu
+              menuId="explorer-cefr"
+              label={t('filter.cefr')}
+              value={catalogCefr}
+              defaultValue="all"
+              options={cefrOptions}
+              onChange={(value) => setCatalogCefr(value as ExplorerCefrFilter)}
+              ariaLabel={t('aria.filterCefr')}
+              openMenuId={catalogMenuId}
+              onOpenMenuIdChange={setCatalogMenuId}
+            />
+            <FilterMenu
               menuId="explorer-sort"
               label={t('filter.order')}
               value={catalogSort}
-              defaultValue="az"
+              defaultValue="mix"
               options={sortOptions}
               onChange={(value) => {
                 const next = value as ExplorerSort
@@ -3129,7 +3184,8 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
             {hasCatalogFilters && (
               <button className="clear-filters" onClick={() => {
                 setCatalogSaved('all')
-                setCatalogSort('az')
+                setCatalogSort('mix')
+                setCatalogCefr('all')
               }}>{t('clearAll')}</button>
             )}
           </div>
@@ -3148,7 +3204,7 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
                 >
                   <button type="button" className="explorer-catalog-word" onClick={() => onSelectWord(word)} title={meaning ? `${word} — ${meaning}` : word}>
                     <strong>{word}</strong>
-                    <span className="explorer-catalog-meaning">{meaning || t('explorer.randomLoading')}</span>
+                    <span className="explorer-catalog-meaning">{meaning || word}</span>
                     <CefrBadge level={cefrLevel} />
                     {isSaved && <span className="explorer-catalog-saved">{t('explorer.saved')}</span>}
                   </button>
@@ -3166,11 +3222,6 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
             <h2>{catalog.length ? t('explorer.catalogEmpty') : t('explorer.randomLoading')}</h2>
             <p>{catalog.length ? t('explorer.oneWordBody') : t('explorer.randomError')}</p>
           </div>
-        )}
-        {catalogVisibleCount < filteredCatalog.length && (
-          <button className="secondary-button explorer-show-more" onClick={() => setCatalogVisibleCount((count) => count + EXPLORER_PAGE_SIZE)}>
-            {t('explorer.showMore')}
-          </button>
         )}
       </div>
     </section>

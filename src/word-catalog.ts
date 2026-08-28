@@ -100,6 +100,66 @@ export function isCatalogReady(): boolean {
   return entryByKey != null
 }
 
+export const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const
+export type CefrLevel = typeof CEFR_LEVELS[number]
+
+export const EXPLORER_BATCH_COUNTS: Record<CefrLevel, number> = {
+  A1: 5,
+  A2: 5,
+  B1: 10,
+  B2: 15,
+  C1: 8,
+  C2: 10,
+}
+
+export const EXPLORER_BATCH_SIZE = Object.values(EXPLORER_BATCH_COUNTS).reduce((sum, n) => sum + n, 0)
+
+export function getCatalogSize(): number {
+  return cachedEntries?.length ?? 0
+}
+
+function mulberry32(seed: number) {
+  let state = seed >>> 0 || 1
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0
+    return state / 0x100000000
+  }
+}
+
+function shuffleWith<T>(items: T[], next: () => number): T[] {
+  const result = [...items]
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(next() * (index + 1))
+    ;[result[index], result[swapIndex]] = [result[swapIndex], result[index]]
+  }
+  return result
+}
+
+export function pickExplorerBatch(entries: CatalogEntry[], seed: number): CatalogEntry[] {
+  const byLevel: Record<CefrLevel, CatalogEntry[]> = {
+    A1: [],
+    A2: [],
+    B1: [],
+    B2: [],
+    C1: [],
+    C2: [],
+  }
+
+  for (const entry of entries) {
+    const level = entry.cefrLevel
+    if (level && level in byLevel) byLevel[level as CefrLevel].push(entry)
+  }
+
+  const next = mulberry32(seed)
+  const picked: CatalogEntry[] = []
+  for (const level of CEFR_LEVELS) {
+    const pool = shuffleWith(byLevel[level], next)
+    picked.push(...pool.slice(0, EXPLORER_BATCH_COUNTS[level]))
+  }
+
+  return shuffleWith(picked, next)
+}
+
 export function pickRandomCatalogWord(words: string[], avoid = ''): string {
   if (!words.length) return ''
   if (words.length === 1) return words[0]
