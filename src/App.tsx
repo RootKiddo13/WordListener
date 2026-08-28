@@ -2723,6 +2723,8 @@ type ExplorerPageProps = {
 }
 
 const EXPLORER_PAGE_SIZE = 48
+type ExplorerSavedFilter = 'all' | 'saved' | 'unsaved'
+type ExplorerSort = 'az' | 'za'
 
 function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, onQueryChange, onSelectWord, onSave }: ExplorerPageProps) {
   const t = useI18n()
@@ -2731,21 +2733,68 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
   const [lookupLoading, setLookupLoading] = useState(false)
   const [lookupError, setLookupError] = useState('')
   const [catalog, setCatalog] = useState<string[]>([])
+  const [catalogSaved, setCatalogSaved] = useState<ExplorerSavedFilter>('all')
+  const [catalogSort, setCatalogSort] = useState<ExplorerSort>('az')
+  const [catalogMenuId, setCatalogMenuId] = useState<string | null>(null)
+  const [catalogMeanings, setCatalogMeanings] = useState<Record<string, string>>({})
   const [catalogVisibleCount, setCatalogVisibleCount] = useState(EXPLORER_PAGE_SIZE)
   const savedKeys = useMemo(
     () => new Set(savedWords.map((word) => word.word.toLocaleLowerCase())),
     [savedWords],
   )
+  const savedWordByKey = useMemo(
+    () => new Map(savedWords.map((word) => [word.word.toLocaleLowerCase(), word])),
+    [savedWords],
+  )
+  const featuredByKey = useMemo(
+    () => new Map(entries.map((item) => [item.word.toLocaleLowerCase(), item])),
+    [entries],
+  )
   const normalizedQuery = query.trim().toLocaleLowerCase()
+
+  const resolveCatalogMeaning = useCallback((word: string) => {
+    const key = word.toLocaleLowerCase()
+    const saved = savedWordByKey.get(key)
+    if (saved) return displayedMeaning(saved, settings.targetLanguage)
+    const featured = featuredByKey.get(key)
+    if (featured) return featured.meaning
+    return catalogMeanings[key] || ''
+  }, [catalogMeanings, featuredByKey, savedWordByKey, settings.targetLanguage])
+
   const filteredCatalog = useMemo(() => {
-    const filtered = catalog.filter((word) => !normalizedQuery || word.toLocaleLowerCase().includes(normalizedQuery))
-    return filtered.sort((left, right) => left.localeCompare(right))
-  }, [catalog, normalizedQuery])
+    const filtered = catalog.filter((word) => {
+      const key = word.toLocaleLowerCase()
+      const meaning = resolveCatalogMeaning(word).toLocaleLowerCase()
+      const matchesQuery = !normalizedQuery || key.includes(normalizedQuery) || meaning.includes(normalizedQuery)
+      const isSaved = savedKeys.has(key)
+      const matchesSaved = catalogSaved === 'all' || (catalogSaved === 'saved' ? isSaved : !isSaved)
+      return matchesQuery && matchesSaved
+    })
+
+    return [...filtered].sort((left, right) => (
+      catalogSort === 'za'
+        ? right.localeCompare(left)
+        : left.localeCompare(right)
+    ))
+  }, [catalog, catalogSaved, catalogSort, normalizedQuery, resolveCatalogMeaning, savedKeys])
+
   const visibleCatalog = filteredCatalog.slice(0, catalogVisibleCount)
+  const hasCatalogFilters = catalogSaved !== 'all' || catalogSort !== 'az'
   const featuredSuggestions = useMemo(() => {
     if (!normalizedQuery) return entries
     return entries.filter((candidate) => candidate.word.toLocaleLowerCase().includes(normalizedQuery))
   }, [entries, normalizedQuery])
+
+  const savedOptions = useMemo<FilterMenuOption[]>(() => [
+    { value: 'all', label: t('filter.all') },
+    { value: 'saved', label: t('explorer.inLibrary') },
+    { value: 'unsaved', label: t('explorer.notInLibrary') },
+  ], [t])
+
+  const sortOptions = useMemo<FilterMenuOption[]>(() => [
+    { value: 'az', label: t('explorer.sortAz') },
+    { value: 'za', label: t('explorer.sortZa') },
+  ], [t])
 
   useEffect(() => {
     void loadWordCatalog().then(setCatalog).catch(() => setCatalog([]))
@@ -2753,16 +2802,61 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
 
   useEffect(() => {
     setCatalogVisibleCount(EXPLORER_PAGE_SIZE)
-  }, [normalizedQuery])
+  }, [normalizedQuery, catalogSaved, catalogSort])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const pending = visibleCatalog.filter((word) => {
+      const key = word.toLocaleLowerCase()
+      if (savedWordByKey.has(key) || featuredByKey.has(key) || catalogMeanings[key]) return false
+      return true
+    })
+
+    if (!pending.length) return () => controller.abort()
+
+    void (async () => {
+      const batchSize = 6
+      for (let index = 0; index < pending.length; index += batchSize) {
+        if (controller.signal.aborted) return
+        const batch = pending.slice(index, index + batchSize)
+        await Promise.all(batch.map(async (word) => {
+          const key = word.toLocaleLowerCase()
+          try {
+            const meaning = settings.targetLanguage === 'English'
+              ? word
+              : await translateText({
+                text: word,
+                sourceLanguage: 'English',
+                targetLanguage: settings.targetLanguage,
+                signal: controller.signal,
+              })
+            if (controller.signal.aborted) return
+            setCatalogMeanings((current) => (
+              current[key] ? current : { ...current, [key]: meaning }
+            ))
+          } catch {
+            if (!controller.signal.aborted) {
+              setCatalogMeanings((current) => (
+                current[key] ? current : { ...current, [key]: word }
+              ))
+            }
+          }
+        }))
+      }
+    })()
+
+    return () => controller.abort()
+  }, [catalogMeanings, featuredByKey, savedWordByKey, settings.targetLanguage, visibleCatalog])
 
   function saveCatalogWord(word: string) {
+    const meaning = resolveCatalogMeaning(word) || word
     onSave({
       word,
-      pronunciation: '',
-      partOfSpeech: 'word',
-      meaning: word,
-      examples: [],
-      synonyms: [],
+      pronunciation: featuredByKey.get(word.toLocaleLowerCase())?.pronunciation ?? '',
+      partOfSpeech: featuredByKey.get(word.toLocaleLowerCase())?.partOfSpeech ?? 'word',
+      meaning,
+      examples: featuredByKey.get(word.toLocaleLowerCase())?.examples ?? [],
+      synonyms: featuredByKey.get(word.toLocaleLowerCase())?.synonyms ?? [],
     })
   }
 
@@ -2912,18 +3006,56 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
           <p className="section-label">{t('explorer.catalog')}</p>
           <span>{t('explorer.catalogCount', { count: filteredCatalog.length })}</span>
         </div>
+        <div className="library-controls explorer-catalog-controls">
+          <div className="filter-group">
+            <button className={`filter-pill ${!hasCatalogFilters ? 'selected' : ''}`} onClick={() => {
+              setCatalogSaved('all')
+              setCatalogSort('az')
+            }}>◎ {t('filter.all')}</button>
+            <FilterMenu
+              menuId="explorer-saved"
+              label={t('explorer.inLibrary')}
+              value={catalogSaved}
+              defaultValue="all"
+              options={savedOptions}
+              onChange={(value) => setCatalogSaved(value as ExplorerSavedFilter)}
+              ariaLabel={t('explorer.inLibrary')}
+              openMenuId={catalogMenuId}
+              onOpenMenuIdChange={setCatalogMenuId}
+            />
+            <FilterMenu
+              menuId="explorer-sort"
+              label={t('filter.order')}
+              value={catalogSort}
+              defaultValue="az"
+              options={sortOptions}
+              onChange={(value) => setCatalogSort(value as ExplorerSort)}
+              ariaLabel={t('aria.sortLibrary')}
+              openMenuId={catalogMenuId}
+              onOpenMenuIdChange={setCatalogMenuId}
+            />
+            {hasCatalogFilters && (
+              <button className="clear-filters" onClick={() => {
+                setCatalogSaved('all')
+                setCatalogSort('az')
+              }}>{t('clearAll')}</button>
+            )}
+          </div>
+        </div>
         {visibleCatalog.length > 0 ? (
           <div className="explorer-catalog-list">
             {visibleCatalog.map((word) => {
               const isSaved = savedKeys.has(word.toLocaleLowerCase())
               const isActive = word.toLocaleLowerCase() === normalizedQuery
+              const meaning = resolveCatalogMeaning(word)
               return (
                 <div
                   className={`explorer-catalog-row ${isActive ? 'selected' : ''}`}
                   key={word}
                 >
-                  <button type="button" className="explorer-catalog-word" onClick={() => onSelectWord(word)} title={word}>
+                  <button type="button" className="explorer-catalog-word" onClick={() => onSelectWord(word)} title={meaning ? `${word} — ${meaning}` : word}>
                     <strong>{word}</strong>
+                    <span className="explorer-catalog-meaning">{meaning || t('explorer.randomLoading')}</span>
                     {isSaved && <span className="explorer-catalog-saved">{t('explorer.saved')}</span>}
                   </button>
                   {!isSaved && (

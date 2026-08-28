@@ -3866,6 +3866,21 @@ h1 span {
   transition: color 140ms ease;
 }
 
+.explorer-catalog-meaning {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: #9b93a8;
+  font-size: 12px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explorer-catalog-row:hover .explorer-catalog-meaning {
+  color: #c8bfd8;
+}
+
 .explorer-catalog-row:hover .explorer-catalog-word strong {
   color: #fff;
 }
