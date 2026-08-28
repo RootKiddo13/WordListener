@@ -86,22 +86,21 @@ export function getCatalogEntry(word: string): CatalogEntry | null {
   return entryByKey.get(word.trim().toLocaleLowerCase()) || null
 }
 
-const CEFR_LEVELS = new Set(['A1', 'A2', 'B1', 'B2', 'C1', 'C2'])
+export const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const
+export type CefrLevel = typeof CEFR_LEVELS[number]
+const CEFR_LEVEL_SET = new Set<string>(CEFR_LEVELS)
 
 /** Prefer packaged catalog level; fall back to stored WordRecord.cefr. */
 export function resolveCefrLevel(word: string, stored?: string | null): string | null {
   const fromCatalog = getCatalogEntry(word)?.cefrLevel
-  if (fromCatalog && CEFR_LEVELS.has(fromCatalog)) return fromCatalog
-  if (stored && CEFR_LEVELS.has(stored)) return stored
+  if (fromCatalog && CEFR_LEVEL_SET.has(fromCatalog)) return fromCatalog
+  if (stored && CEFR_LEVEL_SET.has(stored)) return stored
   return null
 }
 
 export function isCatalogReady(): boolean {
   return entryByKey != null
 }
-
-export const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const
-export type CefrLevel = typeof CEFR_LEVELS[number]
 
 export const EXPLORER_BATCH_COUNTS: Record<CefrLevel, number> = {
   A1: 5,
