@@ -81,6 +81,7 @@ import {
   withLocalizedMeaning,
 } from './meaning'
 import { findExplorerEntry, explorerEntries, type ExplorerEntry } from './explorer'
+import { loadWordCatalog } from './word-catalog'
 import { createPreset, loadPresets, savePresets, type PresetPool, type StudyPreset } from './presets'
 import { requestExtensionWords } from './extension-bridge'
 import { I18nProvider, createTranslator, languageLabelKey, localeTag, useI18n, useLocale, type MessageKey } from './i18n'
@@ -2721,22 +2722,49 @@ type ExplorerPageProps = {
   onSave: (entry: ExplorerEntry) => void
 }
 
+const EXPLORER_PAGE_SIZE = 48
+
 function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, onQueryChange, onSelectWord, onSave }: ExplorerPageProps) {
   const t = useI18n()
   const [localizedMeaning, setLocalizedMeaning] = useState(entry?.meaning ?? '')
   const [lookupEntry, setLookupEntry] = useState<ExplorerEntry | null>(null)
   const [lookupLoading, setLookupLoading] = useState(false)
   const [lookupError, setLookupError] = useState('')
+  const [catalog, setCatalog] = useState<string[]>([])
+  const [catalogVisibleCount, setCatalogVisibleCount] = useState(EXPLORER_PAGE_SIZE)
   const savedKeys = useMemo(
     () => new Set(savedWords.map((word) => word.word.toLocaleLowerCase())),
     [savedWords],
   )
   const normalizedQuery = query.trim().toLocaleLowerCase()
-  const filteredEntries = useMemo(() => {
-    const sorted = [...entries].sort((left, right) => left.word.localeCompare(right.word))
-    if (!normalizedQuery) return sorted
-    return sorted.filter((candidate) => candidate.word.toLocaleLowerCase().includes(normalizedQuery))
+  const filteredCatalog = useMemo(() => {
+    const filtered = catalog.filter((word) => !normalizedQuery || word.toLocaleLowerCase().includes(normalizedQuery))
+    return filtered.sort((left, right) => left.localeCompare(right))
+  }, [catalog, normalizedQuery])
+  const visibleCatalog = filteredCatalog.slice(0, catalogVisibleCount)
+  const featuredSuggestions = useMemo(() => {
+    if (!normalizedQuery) return entries
+    return entries.filter((candidate) => candidate.word.toLocaleLowerCase().includes(normalizedQuery))
   }, [entries, normalizedQuery])
+
+  useEffect(() => {
+    void loadWordCatalog().then(setCatalog).catch(() => setCatalog([]))
+  }, [])
+
+  useEffect(() => {
+    setCatalogVisibleCount(EXPLORER_PAGE_SIZE)
+  }, [normalizedQuery])
+
+  function saveCatalogWord(word: string) {
+    onSave({
+      word,
+      pronunciation: '',
+      partOfSpeech: 'word',
+      meaning: word,
+      examples: [],
+      synonyms: [],
+    })
+  }
 
   useEffect(() => {
     if (!entry) {
@@ -2875,31 +2903,31 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
       ) : normalizedQuery && lookupError ? (
         <div className="explorer-empty explorer-catalog-empty">
           <h2>{t('explorer.notFound')}</h2>
-          <p>{t('explorer.tryWords')}{filteredEntries.map((suggestion) => <button className="text-link" key={suggestion.word} onClick={() => onSelectWord(suggestion.word)}>{suggestion.word}</button>)}</p>
+          <p>{t('explorer.tryWords')}{featuredSuggestions.map((suggestion) => <button className="text-link" key={suggestion.word} onClick={() => onSelectWord(suggestion.word)}>{suggestion.word}</button>)}</p>
         </div>
       ) : null}
 
       <div className="explorer-catalog">
         <div className="explorer-catalog-heading">
           <p className="section-label">{t('explorer.catalog')}</p>
-          <span>{t('explorer.catalogCount', { count: filteredEntries.length })}</span>
+          <span>{t('explorer.catalogCount', { count: filteredCatalog.length })}</span>
         </div>
-        {filteredEntries.length > 0 ? (
+        {visibleCatalog.length > 0 ? (
           <div className="explorer-catalog-list">
-            {filteredEntries.map((item) => {
-              const isSaved = savedKeys.has(item.word.toLocaleLowerCase())
-              const isActive = item.word.toLocaleLowerCase() === normalizedQuery
+            {visibleCatalog.map((word) => {
+              const isSaved = savedKeys.has(word.toLocaleLowerCase())
+              const isActive = word.toLocaleLowerCase() === normalizedQuery
               return (
                 <div
                   className={`explorer-catalog-row ${isActive ? 'selected' : ''}`}
-                  key={item.word}
+                  key={word}
                 >
-                  <button type="button" className="explorer-catalog-word" onClick={() => onSelectWord(item.word)} title={item.word}>
-                    <strong>{item.word}</strong>
+                  <button type="button" className="explorer-catalog-word" onClick={() => onSelectWord(word)} title={word}>
+                    <strong>{word}</strong>
                     {isSaved && <span className="explorer-catalog-saved">{t('explorer.saved')}</span>}
                   </button>
                   {!isSaved && (
-                    <button type="button" className="text-link" onClick={() => onSave(item)}>
+                    <button type="button" className="text-link" onClick={() => saveCatalogWord(word)}>
                       {t('saveToLibrary')}
                     </button>
                   )}
@@ -2909,9 +2937,14 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
           </div>
         ) : (
           <div className="explorer-empty explorer-catalog-empty">
-            <h2>{t('explorer.catalogEmpty')}</h2>
-            <p>{t('explorer.oneWordBody')}</p>
+            <h2>{catalog.length ? t('explorer.catalogEmpty') : t('explorer.randomLoading')}</h2>
+            <p>{catalog.length ? t('explorer.oneWordBody') : t('explorer.randomError')}</p>
           </div>
+        )}
+        {catalogVisibleCount < filteredCatalog.length && (
+          <button className="secondary-button explorer-show-more" onClick={() => setCatalogVisibleCount((count) => count + EXPLORER_PAGE_SIZE)}>
+            {t('explorer.showMore')}
+          </button>
         )}
       </div>
     </section>

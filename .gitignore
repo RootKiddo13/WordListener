@@ -4,4 +4,4 @@ dist
 .env.*
 !.env.example
 *.local
-scripts/cefr-raw
+scripts/catalog-raw
