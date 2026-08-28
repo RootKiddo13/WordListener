@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, startTransition, type ChangeEvent, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react'
 import { fetchWordIntelligence, needsDictionaryEnrichment } from './dictionary'
 import { normalizeWordIntelligence } from './intelligence'
 import {
@@ -2781,17 +2781,30 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
   const filteredCatalog = useMemo(() => {
     const filtered = catalog.filter((word) => {
       const key = word.toLocaleLowerCase()
-      const meaning = resolveCatalogMeaning(word).toLocaleLowerCase()
-      const matchesQuery = !normalizedQuery || key.includes(normalizedQuery) || meaning.includes(normalizedQuery)
       const isSaved = savedKeys.has(key)
       const matchesSaved = catalogSaved === 'all' || (catalogSaved === 'saved' ? isSaved : !isSaved)
-      return matchesQuery && matchesSaved
+      if (!matchesSaved) return false
+      if (!normalizedQuery) return true
+      if (key.includes(normalizedQuery)) return true
+      // Meaning search only when user typed a query (avoids 72k lookups on every meaning fetch)
+      const meaning = resolveCatalogMeaning(word).toLocaleLowerCase()
+      return meaning.includes(normalizedQuery)
     })
 
     if (catalogSort === 'mix') return shuffleCatalogWords(filtered, mixSeed)
     if (catalogSort === 'za') return [...filtered].sort((left, right) => right.localeCompare(left))
+    // Catalog export is frequency-ordered; sort A–Z once for display
     return [...filtered].sort((left, right) => left.localeCompare(right))
-  }, [catalog, catalogSaved, catalogSort, mixSeed, normalizedQuery, resolveCatalogMeaning, savedKeys])
+  }, [
+    catalog,
+    catalogSaved,
+    catalogSort,
+    mixSeed,
+    normalizedQuery,
+    // Only re-filter on meaning changes when searching by meaning
+    normalizedQuery ? resolveCatalogMeaning : null,
+    savedKeys,
+  ])
 
   const visibleCatalog = filteredCatalog.slice(0, catalogVisibleCount)
   const hasCatalogFilters = catalogSaved !== 'all' || catalogSort !== 'az'
@@ -2818,38 +2831,66 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
   }, [catalogSort, catalogSaved, normalizedQuery])
 
   useEffect(() => {
+    let cancelled = false
     void loadWordCatalogEntries()
       .then((entries) => {
-        setCatalog(entries.map((entry) => entry.word))
+        if (cancelled) return
+        const words = entries.map((entry) => entry.word)
         const seeded: Record<string, string> = {}
         for (const entry of entries) {
           if (entry.meaning) seeded[entry.word.toLocaleLowerCase()] = entry.meaning
         }
-        if (Object.keys(seeded).length) {
-          setCatalogMeanings((current) => ({ ...seeded, ...current }))
-        }
+        startTransition(() => {
+          setCatalog(words)
+          if (Object.keys(seeded).length) {
+            setCatalogMeanings((current) => ({ ...seeded, ...current }))
+          }
+        })
       })
       .catch(() => {
-        void loadWordCatalog().then(setCatalog).catch(() => setCatalog([]))
+        if (cancelled) return
+        void loadWordCatalog()
+          .then((words) => {
+            if (!cancelled) startTransition(() => setCatalog(words))
+          })
+          .catch(() => {
+            if (!cancelled) setCatalog([])
+          })
       })
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   useEffect(() => {
     setCatalogVisibleCount(EXPLORER_PAGE_SIZE)
   }, [normalizedQuery, catalogSaved, catalogSort])
 
+  const meaningRequestKeys = useRef(new Set<string>())
+
+  useEffect(() => {
+    meaningRequestKeys.current.clear()
+  }, [settings.targetLanguage])
+
   useEffect(() => {
     const controller = new AbortController()
     const pending = visibleCatalog.filter((word) => {
       const key = word.toLocaleLowerCase()
-      if (savedWordByKey.has(key) || featuredByKey.has(key) || catalogMeanings[key]) return false
+      if (savedWordByKey.has(key) || featuredByKey.has(key)) return false
+      if (catalogMeanings[key] || getCatalogEntry(word)?.meaning) return false
+      if (meaningRequestKeys.current.has(key)) return false
       return true
     })
 
     if (!pending.length) return () => controller.abort()
 
+    for (const word of pending) {
+      meaningRequestKeys.current.add(word.toLocaleLowerCase())
+    }
+
     void (async () => {
       const batchSize = 6
+      const nextMeanings: Record<string, string> = {}
       for (let index = 0; index < pending.length; index += batchSize) {
         if (controller.signal.aborted) return
         const batch = pending.slice(index, index + batchSize)
@@ -2865,22 +2906,19 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
                 signal: controller.signal,
               })
             if (controller.signal.aborted) return
-            setCatalogMeanings((current) => (
-              current[key] ? current : { ...current, [key]: meaning }
-            ))
+            nextMeanings[key] = meaning
           } catch {
-            if (!controller.signal.aborted) {
-              setCatalogMeanings((current) => (
-                current[key] ? current : { ...current, [key]: word }
-              ))
-            }
+            if (!controller.signal.aborted) nextMeanings[key] = word
           }
         }))
       }
+
+      if (controller.signal.aborted || !Object.keys(nextMeanings).length) return
+      setCatalogMeanings((current) => ({ ...current, ...nextMeanings }))
     })()
 
     return () => controller.abort()
-  }, [catalogMeanings, featuredByKey, savedWordByKey, settings.targetLanguage, visibleCatalog])
+  }, [featuredByKey, savedWordByKey, settings.targetLanguage, visibleCatalog])
 
   function saveCatalogWord(word: string) {
     const meaning = resolveCatalogMeaning(word) || word

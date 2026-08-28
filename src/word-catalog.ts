@@ -34,6 +34,7 @@ function normalizeEntry(item: string | CatalogEntry): CatalogEntry | null {
   return null
 }
 
+/** Prefer words-only payload when present (faster Explorer load). */
 export async function loadWordCatalogEntries(): Promise<CatalogEntry[]> {
   if (cachedEntries) return cachedEntries
 
@@ -42,17 +43,34 @@ export async function loadWordCatalogEntries(): Promise<CatalogEntry[]> {
     throw new Error('Failed to load word catalog')
   }
 
-  const payload = (await response.json()) as CatalogPayload
+  const payload = (await response.json()) as CatalogPayload & { wordsOnly?: string[] }
+  // Fast path: if a future build ships wordsOnly, use it
+  if (Array.isArray(payload.wordsOnly) && payload.wordsOnly.length) {
+    const entries = payload.wordsOnly
+      .filter((word): word is string => typeof word === 'string' && word.trim().length > 0)
+      .map((word) => ({ word: word.trim() }))
+    cachedEntries = entries
+    cachedWords = entries.map((e) => e.word)
+    entryByKey = new Map(entries.map((e) => [e.word.toLocaleLowerCase(), e]))
+    return cachedEntries
+  }
+
   const raw = Array.isArray(payload.words) ? payload.words : []
   const entries: CatalogEntry[] = []
+  const map = new Map<string, CatalogEntry>()
+  const words: string[] = []
+
   for (const item of raw) {
     const entry = normalizeEntry(item)
-    if (entry) entries.push(entry)
+    if (!entry) continue
+    entries.push(entry)
+    words.push(entry.word)
+    map.set(entry.word.toLocaleLowerCase(), entry)
   }
 
   cachedEntries = entries
-  cachedWords = entries.map((e) => e.word)
-  entryByKey = new Map(entries.map((e) => [e.word.toLocaleLowerCase(), e]))
+  cachedWords = words
+  entryByKey = map
   return cachedEntries
 }
 
