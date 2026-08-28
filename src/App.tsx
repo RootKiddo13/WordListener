@@ -2724,7 +2724,21 @@ type ExplorerPageProps = {
 
 const EXPLORER_PAGE_SIZE = 48
 type ExplorerSavedFilter = 'all' | 'saved' | 'unsaved'
-type ExplorerSort = 'az' | 'za'
+type ExplorerSort = 'az' | 'za' | 'mix'
+
+function shuffleCatalogWords(words: string[], seed: number) {
+  const result = [...words]
+  let state = seed || 1
+  const next = () => {
+    state = (state * 1664525 + 1013904223) >>> 0
+    return state / 0x100000000
+  }
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(next() * (index + 1))
+    ;[result[index], result[swapIndex]] = [result[swapIndex], result[index]]
+  }
+  return result
+}
 
 function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, onQueryChange, onSelectWord, onSave }: ExplorerPageProps) {
   const t = useI18n()
@@ -2735,6 +2749,7 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
   const [catalog, setCatalog] = useState<string[]>([])
   const [catalogSaved, setCatalogSaved] = useState<ExplorerSavedFilter>('all')
   const [catalogSort, setCatalogSort] = useState<ExplorerSort>('az')
+  const [mixSeed, setMixSeed] = useState(1)
   const [catalogMenuId, setCatalogMenuId] = useState<string | null>(null)
   const [catalogMeanings, setCatalogMeanings] = useState<Record<string, string>>({})
   const [catalogVisibleCount, setCatalogVisibleCount] = useState(EXPLORER_PAGE_SIZE)
@@ -2771,12 +2786,10 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
       return matchesQuery && matchesSaved
     })
 
-    return [...filtered].sort((left, right) => (
-      catalogSort === 'za'
-        ? right.localeCompare(left)
-        : left.localeCompare(right)
-    ))
-  }, [catalog, catalogSaved, catalogSort, normalizedQuery, resolveCatalogMeaning, savedKeys])
+    if (catalogSort === 'mix') return shuffleCatalogWords(filtered, mixSeed)
+    if (catalogSort === 'za') return [...filtered].sort((left, right) => right.localeCompare(left))
+    return [...filtered].sort((left, right) => left.localeCompare(right))
+  }, [catalog, catalogSaved, catalogSort, mixSeed, normalizedQuery, resolveCatalogMeaning, savedKeys])
 
   const visibleCatalog = filteredCatalog.slice(0, catalogVisibleCount)
   const hasCatalogFilters = catalogSaved !== 'all' || catalogSort !== 'az'
@@ -2794,7 +2807,13 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
   const sortOptions = useMemo<FilterMenuOption[]>(() => [
     { value: 'az', label: t('explorer.sortAz') },
     { value: 'za', label: t('explorer.sortZa') },
+    { value: 'mix', label: t('explorer.sortMix') },
   ], [t])
+
+  useEffect(() => {
+    if (catalogSort !== 'mix') return
+    setMixSeed((seed) => seed + 1)
+  }, [catalogSort, catalogSaved, normalizedQuery])
 
   useEffect(() => {
     void loadWordCatalog().then(setCatalog).catch(() => setCatalog([]))
@@ -3029,7 +3048,11 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
               value={catalogSort}
               defaultValue="az"
               options={sortOptions}
-              onChange={(value) => setCatalogSort(value as ExplorerSort)}
+              onChange={(value) => {
+                const next = value as ExplorerSort
+                if (next === 'mix') setMixSeed((seed) => seed + 1)
+                setCatalogSort(next)
+              }}
               ariaLabel={t('aria.sortLibrary')}
               openMenuId={catalogMenuId}
               onOpenMenuIdChange={setCatalogMenuId}
