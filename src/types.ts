@@ -28,4 +28,6 @@ export type WordRecord = {
   intelligenceFetched?: boolean
 }
 
-export type NewWordInput = Pick<WordRecord, 'word' | 'meaning' | 'source'>
+export type NewWordInput = Pick<WordRecord, 'word' | 'meaning' | 'source'> & {
+  cefr?: WordRecord['cefr']
+}

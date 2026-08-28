@@ -81,7 +81,7 @@ import {
   withLocalizedMeaning,
 } from './meaning'
 import { findExplorerEntry, explorerEntries, type ExplorerEntry } from './explorer'
-import { getCatalogEntry, loadWordCatalog, loadWordCatalogEntries } from './word-catalog'
+import { getCatalogEntry, loadWordCatalog, loadWordCatalogEntries, resolveCefrLevel } from './word-catalog'
 import { createPreset, loadPresets, savePresets, type PresetPool, type StudyPreset } from './presets'
 import { requestExtensionWords } from './extension-bridge'
 import { I18nProvider, createTranslator, languageLabelKey, localeTag, useI18n, useLocale, type MessageKey } from './i18n'
@@ -290,6 +290,7 @@ function App() {
   const tabButtonRefs = useRef<Partial<Record<ContextTab, HTMLButtonElement>>>({})
   const [navPill, setNavPill] = useState({ top: 0, height: 0, visible: false, active: false })
   const [tabIndicator, setTabIndicator] = useState({ left: 0, width: 0, visible: false })
+  const [catalogVersion, setCatalogVersion] = useState(0)
 
   const selectContextTab = (nextTab: ContextTab) => {
     const currentIndex = contextTabs.indexOf(contextTab)
@@ -320,6 +321,12 @@ function App() {
   useEffect(() => {
     saveLibrary(words)
   }, [words])
+
+  useEffect(() => {
+    void loadWordCatalogEntries()
+      .then(() => setCatalogVersion((version) => version + 1))
+      .catch(() => {})
+  }, [])
 
   useEffect(() => {
     saveManualOrder(manualOrder)
@@ -852,6 +859,7 @@ function App() {
       word: synonym,
       meaning: `Synonym of ${selectedWord?.word ?? 'this word'}`,
       source: 'Library',
+      cefr: resolveCefrLevel(synonym) as WordRecord['cefr'] | undefined,
     })
     setWords((currentWords) => [newWord, ...currentWords])
     setManualOrder((currentOrder) => [newWord.id, ...currentOrder])
@@ -894,6 +902,7 @@ function App() {
       word,
       meaning,
       source: String(formData.get('source') ?? ''),
+      cefr: resolveCefrLevel(word) as WordRecord['cefr'] | undefined,
     }), settings.targetLanguage, meaning)
     newWord.translation = meaning
 
@@ -1149,7 +1158,7 @@ function App() {
       return
     }
 
-    const newWord = withLocalizedMeaning(createWordRecord({ word, meaning: translation, source: '' }), settings.targetLanguage, translation)
+    const newWord = withLocalizedMeaning(createWordRecord({ word, meaning: translation, source: '', cefr: resolveCefrLevel(word) as WordRecord['cefr'] | undefined }), settings.targetLanguage, translation)
     newWord.translation = translation
     setWords((currentWords) => [newWord, ...currentWords])
     setManualOrder((currentOrder) => [newWord.id, ...currentOrder])
@@ -1166,7 +1175,12 @@ function App() {
     }
 
     const newWord = normalizeWordIntelligence({
-      ...createWordRecord({ word: entry.word, meaning: entry.meaning, source: 'Explorer' }),
+      ...createWordRecord({
+        word: entry.word,
+        meaning: entry.meaning,
+        source: 'Explorer',
+        cefr: resolveCefrLevel(entry.word) as WordRecord['cefr'] | undefined,
+      }),
       id: `explorer-${entry.word.toLowerCase()}`,
       pronunciation: entry.pronunciation,
       partOfSpeech: entry.partOfSpeech || 'word',
@@ -1688,7 +1702,7 @@ function App() {
           )}
 
           {visibleWords.length > 0 ? (
-            <div ref={wordListRef} className={`word-list ${viewMode === 'grid' ? 'grid-view' : ''}`}>
+            <div ref={wordListRef} className={`word-list ${viewMode === 'grid' ? 'grid-view' : ''}`} data-catalog-version={catalogVersion}>
               {viewMode === 'list' && (
                 <div className="word-list-header">
                   <input
@@ -1705,6 +1719,7 @@ function App() {
                     aria-label={t('aria.selectAll')}
                   />
                   <span>{t('col.word')}</span>
+                  <span>{t('col.cefr')}</span>
                   <span>{t('col.source')}</span>
                   <span>{t('col.added')}</span>
                   <span></span>
@@ -1938,6 +1953,7 @@ function App() {
                 <span>{selectedWord.pronunciation || t('pronunciationPending')}</span>
                 <span>·</span>
                 <span>{selectedWord.partOfSpeech}</span>
+                <CefrBadge level={resolveCefrLevel(selectedWord.word, selectedWord.cefr)} />
               </div>
             </div>
             <div className="tabs" role="tablist" ref={tabsRef}>
@@ -3050,7 +3066,7 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
                 <h2>{activeEntry.word}</h2>
                 <TtsButton text={activeEntry.word} settings={settings} />
               </div>
-              <div className="word-meta"><span>{activeEntry.pronunciation || t('pronunciationPending')}</span><span>·</span><span>{activeEntry.partOfSpeech}</span></div>
+              <div className="word-meta"><span>{activeEntry.pronunciation || t('pronunciationPending')}</span><span>·</span><span>{activeEntry.partOfSpeech}</span><CefrBadge level={resolveCefrLevel(activeEntry.word, savedWord?.cefr)} /></div>
             </div>
             <button className={`add-button ${savedWord?.archived ? 'restore-button' : ''}`} onClick={() => onSave(activeEntry)}>
               {savedWord ? savedWord.archived ? t('explorer.restore') : t('explorer.saved') : t('saveToLibrary')}
@@ -3124,7 +3140,7 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
               const isSaved = savedKeys.has(word.toLocaleLowerCase())
               const isActive = word.toLocaleLowerCase() === normalizedQuery
               const meaning = resolveCatalogMeaning(word)
-              const cefrLevel = getCatalogEntry(word)?.cefrLevel
+              const cefrLevel = resolveCefrLevel(word)
               return (
                 <div
                   className={`explorer-catalog-row ${isActive ? 'selected' : ''}`}
@@ -3133,7 +3149,7 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
                   <button type="button" className="explorer-catalog-word" onClick={() => onSelectWord(word)} title={meaning ? `${word} — ${meaning}` : word}>
                     <strong>{word}</strong>
                     <span className="explorer-catalog-meaning">{meaning || t('explorer.randomLoading')}</span>
-                    {cefrLevel && <span className="explorer-catalog-cefr">{cefrLevel}</span>}
+                    <CefrBadge level={cefrLevel} />
                     {isSaved && <span className="explorer-catalog-saved">{t('explorer.saved')}</span>}
                   </button>
                   {!isSaved && (
@@ -3197,6 +3213,7 @@ function WordDetailPage({ word, settings, onBack, onUpdate }: WordDetailPageProp
             <span>{word.pronunciation || t('pronunciationPending')}</span>
             <span>·</span>
             <span>{word.partOfSpeech}</span>
+            <CefrBadge level={resolveCefrLevel(word.word, word.cefr)} />
             {word.source && <span className="source-inline"><SourceLogo source={word.source} /> {word.source}</span>}
           </div>
         </div>
@@ -4012,7 +4029,13 @@ function DailyReviewPage({ dueWords, paused, targetLanguage, onTogglePaused, onS
           <div className="due-list">
             {visibleDueWords.map((word) => (
               <div className="due-row" key={word.id} onClick={() => onSelectWord(word.id)}>
-                <div><strong>{word.word}</strong><span>{displayedMeaning(word, targetLanguage)}</span></div>
+                <div>
+                  <div className="due-word-line">
+                    <strong>{word.word}</strong>
+                    <CefrBadge level={resolveCefrLevel(word.word, word.cefr)} />
+                  </div>
+                  <span>{displayedMeaning(word, targetLanguage)}</span>
+                </div>
                 <span className="due-score">{t('review.dueLabel')}</span>
                 <button className="text-link" onClick={(event) => { event.stopPropagation(); setHiddenIds((ids) => [...ids, word.id]) }}>{t('inbox.later')}</button>
               </div>
@@ -4058,7 +4081,7 @@ function MistakesPage({ words, scores, onStart, onSelectWord, onOpenStudy }: Mis
           const mode = exercise === 'recall' ? 'Reverse Recall' : exercise === 'spelling' ? 'Spelling' : exercise === 'listening' ? 'Listening' : 'Classic Quiz'
           return (
             <article className="weakness-row" key={`${word.id}-${exercise}`} onClick={() => onSelectWord(word.id)}>
-              <div className="weakness-word"><strong>{word.word}</strong><span>{t(`exercise.${exercise}` as MessageKey)}</span></div>
+              <div className="weakness-word"><strong>{word.word}</strong><CefrBadge level={resolveCefrLevel(word.word, word.cefr)} /><span>{t(`exercise.${exercise}` as MessageKey)}</span></div>
               <div className="weakness-reason"><span className={`weakness-status ${status}`}>{status === 'recent' ? t('mistakes.recent') : status === 'active' ? t('mistakes.active') : t('mistakes.improving')}</span><small>{t('mistakes.scoreAttempts', { score: exerciseScore, attempts })}</small></div>
               <button className="secondary-button" onClick={(event) => { event.stopPropagation(); onStart(mode, 'mistakes') }}>{t('mistakes.practice', { mode: t(`mode.${mode}` as MessageKey) })}</button>
             </article>
@@ -4258,6 +4281,7 @@ function InboxPage({
             <div className="inbox-word-cell">
               <div className="inbox-word-line">
                 <strong title={word.word}>{word.word}</strong>
+                <CefrBadge level={resolveCefrLevel(word.word, word.cefr)} />
                 <TtsButton text={word.word} settings={ttsSettings} compact />
               </div>
               <p className="inbox-word-meaning" title={meaningOf(word)}>{meaningOf(word)}</p>
@@ -4398,7 +4422,7 @@ function WordRow({
             <StarButton favorite={word.favorite} stopPropagation onToggle={onToggleFavorite} ariaLabel={t('aria.toggleFavorite')} />
           </div>
         </div>
-        <h3>{word.word} <TtsButton text={word.word} settings={ttsSettings} compact /></h3>
+        <h3>{word.word} <CefrBadge level={resolveCefrLevel(word.word, word.cefr)} /> <TtsButton text={word.word} settings={ttsSettings} compact /></h3>
         <p>{displayedMeaning(word, ttsSettings.targetLanguage)}</p>
         <div className="card-footer">
           {word.source && <span className="card-source"><SourceLogo source={word.source} /> {word.source}</span>}
@@ -4441,6 +4465,7 @@ function WordRow({
         aria-label={t('aria.selectWord', { word: word.word })}
       />
       <div className="word-cell"><strong>{word.word}</strong><TtsButton text={word.word} settings={ttsSettings} compact /></div>
+      <CefrBadge level={resolveCefrLevel(word.word, word.cefr)} />
       <span className="source-cell">
         {word.source && <><span className={`source-icon ${sourceLogoClass(word.source)}`}><SourceLogo source={word.source} /></span>{word.source}</>}
       </span>
@@ -4478,6 +4503,16 @@ function FavoriteIcon({ favorite }: { favorite: boolean }) {
       height={14}
       className="favorite-icon"
     />
+  )
+}
+
+function CefrBadge({ level }: { level?: string | null }) {
+  if (!level) return null
+  const advanced = level === 'C1' || level === 'C2'
+  return (
+    <span className={`cefr-tag${advanced ? ' advanced' : ''}`} title={`CEFR ${level}`}>
+      {level}
+    </span>
   )
 }
 

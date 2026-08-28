@@ -86,6 +86,20 @@ export function getCatalogEntry(word: string): CatalogEntry | null {
   return entryByKey.get(word.trim().toLocaleLowerCase()) || null
 }
 
+const CEFR_LEVELS = new Set(['A1', 'A2', 'B1', 'B2', 'C1', 'C2'])
+
+/** Prefer packaged catalog level; fall back to stored WordRecord.cefr. */
+export function resolveCefrLevel(word: string, stored?: string | null): string | null {
+  const fromCatalog = getCatalogEntry(word)?.cefrLevel
+  if (fromCatalog && CEFR_LEVELS.has(fromCatalog)) return fromCatalog
+  if (stored && CEFR_LEVELS.has(stored)) return stored
+  return null
+}
+
+export function isCatalogReady(): boolean {
+  return entryByKey != null
+}
+
 export function pickRandomCatalogWord(words: string[], avoid = ''): string {
   if (!words.length) return ''
   if (words.length === 1) return words[0]

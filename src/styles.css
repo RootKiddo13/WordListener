@@ -1663,6 +1663,25 @@ h1 span {
   background: #2a2113;
 }
 
+.word-row > .cefr-tag {
+  justify-self: start;
+}
+
+.due-word-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.word-card h3 .cefr-tag {
+  margin-top: 1px;
+}
+
+.explorer-catalog-word .cefr-tag {
+  flex-shrink: 0;
+}
+
 .source-cell {
   display: flex;
   align-items: center;

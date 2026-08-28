@@ -408,13 +408,14 @@ export function downloadTextFile(content: string, filename: string, mimeType: st
 
 export function createWordRecord(input: NewWordInput): WordRecord {
   const normalizedWord = input.word.trim()
+  const cefr = input.cefr && isCefrLevel(input.cefr) ? input.cefr : 'B1'
 
   return {
     id: `${normalizedWord.toLowerCase().replace(/\s+/g, '-')}-${Date.now()}`,
     word: normalizedWord,
     pronunciation: '',
     partOfSpeech: 'word',
-    cefr: 'B1',
+    cefr,
     source: input.source.trim(),
     addedAt: localDateStamp(),
     meaning: input.meaning.trim() || 'Meaning not added yet.',
