@@ -1,4 +1,5 @@
 import { normalizeLemma } from './filter.mjs';
+import { isA1Essential } from './a1-essentials.mjs';
 
 /**
  * Rank → approximate CEFR (pedagogical heuristic).
@@ -7,11 +8,11 @@ import { normalizeLemma } from './filter.mjs';
  */
 export function cefrFromRank(rank) {
   if (rank == null || !Number.isFinite(rank)) return 'C2';
-  if (rank <= 1000) return 'A1';
-  if (rank <= 3000) return 'A2';
-  if (rank <= 6000) return 'B1';
-  if (rank <= 15000) return 'B2';
-  if (rank <= 30000) return 'C1';
+  if (rank <= 1500) return 'A1';
+  if (rank <= 3500) return 'A2';
+  if (rank <= 7000) return 'B1';
+  if (rank <= 18000) return 'B2';
+  if (rank <= 35000) return 'C1';
   return 'C2';
 }
 
@@ -64,6 +65,10 @@ export function parseOxfordList(lines, { list = '3000' } = {}) {
 export function applyCefr(ranked, oxfordMap) {
   let overridden = 0;
   const out = ranked.map(({ word, frequency_rank }) => {
+    if (isA1Essential(word)) {
+      return { word, frequency_rank, cefr_level: 'A1', source: 'essential' };
+    }
+
     let cefr_level = cefrFromRank(frequency_rank);
     let source = 'rank';
 
