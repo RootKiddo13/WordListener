@@ -3890,6 +3890,14 @@ h1 span {
   font-size: 9px;
 }
 
+.explorer-catalog-cefr {
+  flex-shrink: 0;
+  color: #7ec8e3;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
 .explorer-catalog-row > .text-link {
   align-self: flex-start;
   font-size: 10px;

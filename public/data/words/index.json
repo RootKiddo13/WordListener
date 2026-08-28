@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "generatedAt": "2026-08-28T15:56:52.810Z",
+  "schema": "compact",
+  "levels": [
+    "A1",
+    "A2",
+    "B1",
+    "B2",
+    "C1",
+    "C2"
+  ],
+  "counts": {
+    "A1": 639,
+    "A2": 1345,
+    "B1": 1997,
+    "B2": 5872,
+    "C1": 8803,
+    "C2": 53265
+  },
+  "total": 71921,
+  "approximateCefr": true,
+  "note": "CEFR levels are approximate (frequency + Oxford override)."
+}

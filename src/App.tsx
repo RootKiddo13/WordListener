@@ -81,7 +81,7 @@ import {
   withLocalizedMeaning,
 } from './meaning'
 import { findExplorerEntry, explorerEntries, type ExplorerEntry } from './explorer'
-import { loadWordCatalog } from './word-catalog'
+import { getCatalogEntry, loadWordCatalog, loadWordCatalogEntries } from './word-catalog'
 import { createPreset, loadPresets, savePresets, type PresetPool, type StudyPreset } from './presets'
 import { requestExtensionWords } from './extension-bridge'
 import { I18nProvider, createTranslator, languageLabelKey, localeTag, useI18n, useLocale, type MessageKey } from './i18n'
@@ -2773,6 +2773,8 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
     if (saved) return displayedMeaning(saved, settings.targetLanguage)
     const featured = featuredByKey.get(key)
     if (featured) return featured.meaning
+    const packaged = getCatalogEntry(word)?.meaning
+    if (packaged) return packaged
     return catalogMeanings[key] || ''
   }, [catalogMeanings, featuredByKey, savedWordByKey, settings.targetLanguage])
 
@@ -2816,7 +2818,20 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
   }, [catalogSort, catalogSaved, normalizedQuery])
 
   useEffect(() => {
-    void loadWordCatalog().then(setCatalog).catch(() => setCatalog([]))
+    void loadWordCatalogEntries()
+      .then((entries) => {
+        setCatalog(entries.map((entry) => entry.word))
+        const seeded: Record<string, string> = {}
+        for (const entry of entries) {
+          if (entry.meaning) seeded[entry.word.toLocaleLowerCase()] = entry.meaning
+        }
+        if (Object.keys(seeded).length) {
+          setCatalogMeanings((current) => ({ ...seeded, ...current }))
+        }
+      })
+      .catch(() => {
+        void loadWordCatalog().then(setCatalog).catch(() => setCatalog([]))
+      })
   }, [])
 
   useEffect(() => {
@@ -3071,6 +3086,7 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
               const isSaved = savedKeys.has(word.toLocaleLowerCase())
               const isActive = word.toLocaleLowerCase() === normalizedQuery
               const meaning = resolveCatalogMeaning(word)
+              const cefrLevel = getCatalogEntry(word)?.cefrLevel
               return (
                 <div
                   className={`explorer-catalog-row ${isActive ? 'selected' : ''}`}
@@ -3079,6 +3095,7 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
                   <button type="button" className="explorer-catalog-word" onClick={() => onSelectWord(word)} title={meaning ? `${word} — ${meaning}` : word}>
                     <strong>{word}</strong>
                     <span className="explorer-catalog-meaning">{meaning || t('explorer.randomLoading')}</span>
+                    {cefrLevel && <span className="explorer-catalog-cefr">{cefrLevel}</span>}
                     {isSaved && <span className="explorer-catalog-saved">{t('explorer.saved')}</span>}
                   </button>
                   {!isSaved && (
