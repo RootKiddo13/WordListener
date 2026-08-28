@@ -215,43 +215,28 @@ document.addEventListener("DOMContentLoaded", function () {
 
     async function fetchTranslation(text, direction) {
       const tl = State.translate.targetLang;
-      const url = `https://translate.google.com/translate_a/single?client=gtx&sl=auto&tl=${tl}&dt=t&q=${encodeURIComponent(text)}`;
+      const sl = State.translate.sourceLang || "auto";
+      const result = await WL.Translate.translate({
+        text,
+        source: sl,
+        target: tl,
+      });
+      if (!result.ok) throw new Error(result.error || "Empty translation");
 
-      const res = await fetch(url);
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      const data = await res.json();
-
-      // Google returns: [[["translated","original",null,null,1]],null,"sourceLang"]
-      let translated = "";
-      if (Array.isArray(data) && Array.isArray(data[0])) {
-        for (const sentence of data[0]) {
-          if (Array.isArray(sentence) && typeof sentence[0] === "string") {
-            translated += sentence[0];
-          }
-        }
-      }
-
-      // Extract detected source language (data[2])
-      const detectedLang = data[2] || State.translate.sourceLang;
-
-      // Update source language if auto-detected differs from selected
+      const detectedLang = result.detectedSource || sl;
       if (
         detectedLang !== State.translate.sourceLang &&
         LANGUAGES[detectedLang]
       ) {
         const previousSource = State.translate.sourceLang;
         State.translate.sourceLang = detectedLang;
-
-        // Update currentDirection for compatibility
         currentDirection = `${State.translate.sourceLang}-${State.translate.targetLang}`;
-
-        // Update UI to show the detected language
         updateLanguageUI();
         showAutoDetectNotification(detectedLang, previousSource);
       }
 
-      if (!translated.trim()) throw new Error("Empty translation");
-      return translated.trim();
+      if (!result.translation.trim()) throw new Error("Empty translation");
+      return result.translation.trim();
     }
 
     function showAutoDetectNotification(detectedLang, previousSource) {

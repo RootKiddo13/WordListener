@@ -12,71 +12,53 @@ document.addEventListener("DOMContentLoaded", function () {
   const State = WL.State;
   const DOM = WL.DOM;
 
-  // ── [CEFR LEVEL SYSTEM — Word lists + level UI] ─────────────
-  // Loads packaged cefr.json once (cached); Mini Quiz stays independent.
+  // ── [CEFR LEVEL SYSTEM — level UI + saved-word pool for random/quiz] ──
   const CEFR = (() => {
     const LEVELS = Object.freeze(["A1", "A2", "B1", "B2", "C1", "C2"]);
 
-    const CEFR_JSON_PATH = "data/cefr.json";
-
     const STORAGE_KEY = "cefrSelectedLevel";
 
-    /** Parsed + cleaned `{ A1: [...], ... }` after first successful load; empty arrays on failure. */
-    let cefrDataCache;
-    /** Single in-flight load so concurrent `loadWordsForLevel` calls share one fetch. */
-    let cefrLoadPromise = null;
+    /** Cached saved-word lemmas (deduped). */
+    let savedWordCache = null;
+    /** Single in-flight load so concurrent calls share one fetch. */
+    let savedWordLoadPromise = null;
 
     function isValidLevel(level) {
       return LEVELS.includes(level);
     }
 
-    /**
-     * Trims entries, drops empties and "Base Word" headers, dedupes case-insensitively (keeps first casing).
-     * @param {unknown} raw
-     * @returns {string[]}
-     */
-    function cleanWordsArray(raw) {
-      if (!Array.isArray(raw)) return [];
-      const seenLower = new Set();
-      const out = [];
-      for (const item of raw) {
-        const w = String(item).trim();
-        if (!w) continue;
-        if (/^base word$/i.test(w)) continue;
-        const key = w.toLowerCase();
-        if (seenLower.has(key)) continue;
-        seenLower.add(key);
-        out.push(w);
-      }
-      return out;
-    }
-
-    async function ensureCefrDataLoaded() {
-      if (cefrDataCache !== undefined) return cefrDataCache;
-      if (!cefrLoadPromise) {
-        cefrLoadPromise = (async () => {
+    async function loadSavedWords() {
+      if (savedWordCache) return savedWordCache;
+      if (!savedWordLoadPromise) {
+        savedWordLoadPromise = (async () => {
           try {
-            const url = chrome.runtime.getURL(CEFR_JSON_PATH);
-            const res = await fetch(url);
-            if (!res.ok)
-              throw new Error(`CEFR JSON load failed: ${res.status}`);
-            const json = await res.json();
-            const out = {};
-            for (const lev of LEVELS) {
-              out[lev] = cleanWordsArray(json[lev]);
+            const words = await WL.API.listele();
+            const seen = new Set();
+            const out = [];
+            for (const item of words) {
+              const word = String(item?.word || "").trim();
+              if (!word || word.split(/\s+/).length > 1) continue;
+              const key = word.toLowerCase();
+              if (seen.has(key)) continue;
+              seen.add(key);
+              out.push(word);
             }
-            cefrDataCache = out;
-            return cefrDataCache;
+            savedWordCache = out;
+            return savedWordCache;
           } catch (err) {
-            console.error("CEFR JSON load failed:", err);
-            cefrDataCache = Object.fromEntries(LEVELS.map((l) => [l, []]));
-            return cefrDataCache;
+            console.error("Saved word pool load failed:", err);
+            savedWordCache = [];
+            return savedWordCache;
           } finally {
-            cefrLoadPromise = null;
+            savedWordLoadPromise = null;
           }
         })();
       }
-      return cefrLoadPromise;
+      return savedWordLoadPromise;
+    }
+
+    function invalidateSavedWordCache() {
+      savedWordCache = null;
     }
 
     function setSelectedLevel(level, { persist = true, syncUI = true } = {}) {
@@ -93,13 +75,11 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     /**
-     * Returns cleaned words for `level` from cached `cefr.json` (loaded once).
-     * Invalid level or load failure yields [].
+     * Returns saved library words. Level is kept for UI compatibility only.
      */
     async function loadWordsForLevel(level) {
       if (!isValidLevel(level)) return [];
-      const data = await ensureCefrDataLoaded();
-      return data[level] ?? [];
+      return loadSavedWords();
     }
 
     function getSelectedLevel() {
@@ -148,6 +128,7 @@ document.addEventListener("DOMContentLoaded", function () {
       setSelectedLevel,
       loadWordsForLevel,
       loadWordsFromSelectedLevelTxt,
+      invalidateSavedWordCache,
     };
   })();
 
@@ -256,7 +237,7 @@ document.addEventListener("DOMContentLoaded", function () {
         if (seq !== meaningFetchSeq) return;
 
         if (!words.length) {
-          renderWord("—", "Bu seviye için kelime yüklenemedi.");
+          renderWord("—", "Kayıtlı kelime yok. Önce bir kelime kaydedin.");
           lastWordShown = "";
           void WL.SavedWords.setRandomStarIcon(false);
           return;
@@ -310,7 +291,7 @@ document.addEventListener("DOMContentLoaded", function () {
         const combined = [...new Set(perLevel.flat())];
 
         if (!combined.length) {
-          renderWord("—", "Kelime listesi yüklenemedi.");
+          renderWord("—", "Kayıtlı kelime yok. Önce bir kelime kaydedin.");
           lastWordShown = "";
           void WL.SavedWords.setRandomStarIcon(false);
           return;

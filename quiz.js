@@ -129,7 +129,7 @@ document.addEventListener("DOMContentLoaded", function () {
           );
 
           if (!shuffledLevel.length) {
-            alert("CEFR quiz'i için en az 4 uygun kelime gerekli!");
+            alert("Quiz için en az 4 kayıtlı kelime gerekli!");
             return;
           }
 
@@ -154,7 +154,7 @@ document.addEventListener("DOMContentLoaded", function () {
           sourceWords = valid;
 
           if (valid.length < 4) {
-            alert("CEFR quiz'i için en az 4 uygun kelime gerekli!");
+            alert("Quiz için en az 4 kayıtlı kelime gerekli!");
             return;
           }
         } else {

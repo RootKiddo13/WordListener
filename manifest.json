@@ -25,6 +25,9 @@
   "host_permissions": [
     "https://api.mymemory.translated.net/*",
     "https://api.dictionaryapi.dev/*",
+    "https://*.workers.dev/*",
+    "http://localhost:5173/*",
+    "http://127.0.0.1:5173/*",
     "https://translate.google.com/*"
   ],
   "background": {
@@ -33,7 +36,7 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["content-script.js", "quick-translate.js"],
+      "js": ["translate-engine.js", "content-script.js", "quick-translate.js"],
       "run_at": "document_end"
     }
   ],

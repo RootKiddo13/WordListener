@@ -983,83 +983,20 @@
         return error;
     }
 
-    async function fetchTranslation(url, signal) {
-        const controller = new AbortController();
-        let timedOut = false;
-        let timeoutId = null;
-        const abortFromCaller = () => controller.abort();
-
-        if (signal?.aborted) throw createTranslationAbortError();
-        signal?.addEventListener('abort', abortFromCaller, { once: true });
-        timeoutId = setTimeout(() => {
-            timedOut = true;
-            controller.abort();
-        }, TRANSLATION_TIMEOUT_MS);
-
-        try {
-            return await fetch(url, { signal: controller.signal });
-        } catch (error) {
-            if (signal?.aborted) throw createTranslationAbortError();
-            if (timedOut) throw createTranslationTimeoutError();
-            throw error;
-        } finally {
-            clearTimeout(timeoutId);
-            signal?.removeEventListener('abort', abortFromCaller);
-        }
-    }
-
-    async function translateMyMemory(text, src, tgt, signal) {
-        const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${encodeURIComponent(src)}|${encodeURIComponent(tgt)}`;
-        const res = await fetchTranslation(url, signal);
-        if (!res.ok) throw new Error(`MyMemory HTTP ${res.status}`);
-        const json = await res.json().catch(() => ({}));
-        const t = json?.responseData?.translatedText;
-        return validateTranslationResult(text, t, 'mymemory');
-    }
-
-    async function translateGoogle(text, src, tgt, signal) {
-        const url = `https://translate.google.com/translate_a/single?client=gtx&sl=${encodeURIComponent(src)}&tl=${encodeURIComponent(tgt)}&dt=t&q=${encodeURIComponent(text)}`;
-        const res = await fetchTranslation(url, signal);
-        if (!res.ok) throw new Error(`Google HTTP ${res.status}`);
-        const json = await res.json().catch(() => null);
-        if (!Array.isArray(json?.[0])) throw new Error('Google bad response');
-        const out = json[0]
-            .filter(p => Array.isArray(p) && typeof p[0] === 'string')
-            .map(p => p[0])
-            .join('')
-            .trim();
-        return validateTranslationResult(text, out, 'google');
-    }
-
     async function translate(text, src, tgt, signal) {
-        let googleFailure = createTranslationFailure('google', 'request failed');
-        try {
-            const googleResult = await translateGoogle(text, src, tgt, signal);
-            if (googleResult.ok) return googleResult;
-            googleFailure = googleResult;
-        } catch (error) {
-            if (isAbortError(error) || signal?.aborted) {
-                return createTranslationFailure('google', 'aborted', true);
-            }
-            googleFailure = createTranslationFailure(
-                'google',
-                error?.message || 'request failed'
-            );
+        const result = await WL.Translate.translate({
+            text,
+            source: src,
+            target: tgt,
+            signal,
+        });
+        if (result.aborted) return createTranslationFailure(result.provider || 'azure', 'aborted', true);
+        if (!result.ok) {
+            return createTranslationFailure(result.provider || 'mymemory', result.error || 'request failed');
         }
-
-        try {
-            const myMemoryResult = await translateMyMemory(text, src, tgt, signal);
-            if (myMemoryResult.ok) return myMemoryResult;
-            return myMemoryResult;
-        } catch (error) {
-            if (isAbortError(error) || signal?.aborted) {
-                return createTranslationFailure('mymemory', 'aborted', true);
-            }
-            return createTranslationFailure(
-                'mymemory',
-                `${googleFailure.reason}; ${error?.message || 'request failed'}`
-            );
-        }
+        const checked = validateTranslationResult(text, result.translation, result.provider || 'azure');
+        if (checked.ok) return checked;
+        return checked;
     }
 
     // ── Perform translation with race-condition guard ──

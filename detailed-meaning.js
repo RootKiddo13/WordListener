@@ -85,13 +85,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
     async function translateToTr(text) {
       try {
-        const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=en|tr`;
-        const res = await fetch(url);
-        if (!res.ok) return text;
-        const data = await res.json().catch(() => null);
-        const t = data && data.responseData && data.responseData.translatedText;
-        if (typeof t !== "string" || !t.trim()) return text;
-        return t.trim();
+        const result = await WL.Translate.translate({ text, source: "en", target: "tr" });
+        return result.ok ? result.translation : text;
       } catch {
         return text;
       }

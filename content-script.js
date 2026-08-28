@@ -13,6 +13,24 @@
                 window.__wordListenerContentScriptLoaded = true;
                 console.log('WordListener: Content script loaded successfully');
 
+                window.addEventListener('message', (event) => {
+                    const message = event.data;
+                    if (
+                        event.source !== window
+                        || message?.source !== 'wordlistener-web'
+                        || message?.type !== 'GET_EXTENSION_WORDS'
+                    ) return;
+
+                    chrome.storage.local.get(['wordListenerWords'], (result) => {
+                        window.postMessage({
+                            source: 'wordlistener-extension',
+                            type: 'EXTENSION_WORDS_RESPONSE',
+                            requestId: message.requestId,
+                            words: Array.isArray(result.wordListenerWords) ? result.wordListenerWords : [],
+                        }, window.location.origin);
+                    });
+                });
+
                 // State
                 let triggerBtn = null;
                 let actionPanel = null;
@@ -382,118 +400,28 @@
                     console.log('WordListener: Trigger button displayed');
                 }
 
-                async function fetchMyMemoryTranslation(q) {
-                    try {
-                        const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(q)}&langpair=en|tr`;
-                        const res = await fetch(url);
-                        if (!res.ok) {
-                            return { ok: false, error: `MyMemory HTTP ${res.status}` };
-                        }
-                        const data = await res.json().catch(() => ({}));
-                        const text = data?.responseData?.translatedText;
-                        if (typeof text === 'string' && text.trim()) {
-                            // Extract alternative meanings from matches array with strict sanitization
-                            const alternatives = [];
-                            const uniqueMeanings = new Set();
-
-                            // Add primary translation to set as baseline exclusion
-                            uniqueMeanings.add(text.trim().toLowerCase());
-
-                            const matches = data?.responseData?.matches || [];
-                            const inputWordCount = q.trim().split(/\s+/).length;
-
-                            for (const match of matches) {
-                                if (alternatives.length >= 3) break;
-
-                                if (!match.translation) continue;
-
-                                // Clean the alternative: strip punctuation, lowercase, trim
-                                const cleaned = match.translation
-                                .replace(/[.,;:!?"'()\[\]{}]/g, '')
-                                .toLowerCase()
-                                .trim();
-
-                                if (!cleaned) continue;
-
-                                // If input is single word, ensure alternative is also short (max 2 words)
-                                if (inputWordCount === 1) {
-                                    const altWordCount = cleaned.split(/\s+/).length;
-                                    if (altWordCount > 2) continue;
-                                }
-
-                                // Skip if already in set (case-insensitive deduplication)
-                                if (uniqueMeanings.has(cleaned)) continue;
-
-                                // Add to set and alternatives array
-                                uniqueMeanings.add(cleaned);
-                                alternatives.push(match.translation.trim());
-                            }
-
-                            return {
-                                ok: true,
-                                translation: text.trim(),
-                                alternatives: alternatives,
-                                status: 'ok',
-                                error: ''
-                            };
-                        }
-                        return { ok: false, error: 'MyMemory geçerli bir çeviri döndürmedi.' };
-                    } catch (err) {
-                        console.error('Translation fetch error:', err);
-                        return { ok: false, error: err?.message || 'MyMemory isteği başarısız oldu.' };
-                    }
-                }
-
-                async function fetchGoogleTranslation(q) {
-                    try {
-                        const url = `https://translate.google.com/translate_a/single?client=gtx&sl=en&tl=tr&dt=t&q=${encodeURIComponent(q)}`;
-                        const res = await fetch(url);
-                        if (!res.ok) {
-                            return { ok: false, error: `Google Translate HTTP ${res.status}` };
-                        }
-                        const data = await res.json().catch(() => null);
-                        if (!Array.isArray(data) || !Array.isArray(data[0])) {
-                            return { ok: false, error: 'Google Translate geçerli bir yanıt döndürmedi.' };
-                        }
-
-                        const translation = data[0]
-                            .filter((part) => Array.isArray(part) && typeof part[0] === 'string')
-                            .map((part) => part[0])
-                            .join('')
-                            .trim();
-                        if (!translation) {
-                            return { ok: false, error: 'Google Translate boş çeviri döndürdü.' };
-                        }
-                        return { ok: true, translation, alternatives: [], status: 'ok', error: '' };
-                    } catch (err) {
-                        console.error('Google Translate fallback error:', err);
-                        return { ok: false, error: err?.message || 'Google Translate isteği başarısız oldu.' };
-                    }
-                }
-
-                // MyMemory birincil çeviri kaynağıdır; yalnızca geçersiz veya hatalı yanıtta Google yedeği kullanılır.
                 async function fetchTranslation(word) {
                     const q = (word || '').trim();
                     if (!q) {
                         return { translation: 'Çeviri alınamadı', alternatives: [], status: 'failed', error: 'Çevrilecek metin boş.' };
                     }
 
-                    const myMemoryResult = await fetchMyMemoryTranslation(q);
-                    if (myMemoryResult.ok) return myMemoryResult;
-
-                    const googleResult = await fetchGoogleTranslation(q);
-                    if (googleResult.ok) return googleResult;
-
-                    console.warn('WordListener translation failed in both sources:', {
-                        myMemoryError: myMemoryResult.error,
-                        googleError: googleResult.error
-                    });
+                    const result = await WL.Translate.translate({ text: q, source: 'en', target: 'tr' });
+                    if (result.ok) {
+                        return {
+                            ok: true,
+                            translation: result.translation,
+                            alternatives: [],
+                            status: 'ok',
+                            error: ''
+                        };
+                    }
 
                     return {
                         translation: 'Çeviri alınamadı',
                         alternatives: [],
                         status: 'failed',
-                        error: `${myMemoryResult.error}; ${googleResult.error}`
+                        error: result.error || 'Çeviri alınamadı'
                     };
                 }
 

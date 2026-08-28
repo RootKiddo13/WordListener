@@ -149,39 +149,9 @@ document.addEventListener("DOMContentLoaded", function () {
       if (!q) return { ok: false, error: "Çevrilecek metin boş." };
       const src = sourceLang || State.translate.sourceLang;
       const tgt = targetLang || State.translate.targetLang;
-
-      try {
-        const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(q)}&langpair=${src}|${tgt}`;
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`MyMemory HTTP ${res.status}`);
-        const data = await res.json().catch(() => ({}));
-        const text = data?.responseData?.translatedText;
-        if (typeof text !== "string") throw new Error("MyMemory geçerli çeviri döndürmedi.");
-        const trimmed = text.trim();
-        if (!trimmed) throw new Error("MyMemory boş çeviri döndürdü.");
-        return { ok: true, translation: trimmed, alternatives: [] };
-      } catch (myMemoryError) {
-        try {
-          const url = `https://translate.google.com/translate_a/single?client=gtx&sl=${encodeURIComponent(src)}&tl=${encodeURIComponent(tgt)}&dt=t&q=${encodeURIComponent(q)}`;
-          const res = await fetch(url);
-          if (!res.ok) throw new Error(`Google Translate HTTP ${res.status}`);
-          const data = await res.json().catch(() => null);
-          const translation = Array.isArray(data?.[0])
-            ? data[0]
-                .filter((part) => Array.isArray(part) && typeof part[0] === "string")
-                .map((part) => part[0])
-                .join("")
-                .trim()
-            : "";
-          if (!translation) throw new Error("Google Translate geçerli çeviri döndürmedi.");
-          return { ok: true, translation, alternatives: [] };
-        } catch (googleError) {
-          return {
-            ok: false,
-            error: `${myMemoryError.message}; ${googleError.message}`,
-          };
-        }
-      }
+      const result = await WL.Translate.translate({ text: q, source: src, target: tgt });
+      if (result.ok) return { ok: true, translation: result.translation, alternatives: [] };
+      return { ok: false, error: result.error || "Çeviri alınamadı" };
     }
 
     async function cevir(word, sourceLang = null, targetLang = null) {

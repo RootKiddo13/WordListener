@@ -77,8 +77,8 @@ document.addEventListener("DOMContentLoaded", function () {
       state.cefrLevel = level;
 
       try {
-        // Load words from CEFR data (data/cefr.json)
-        console.log("[MatchEngine] Loading CEFR words for level:", level);
+        // Load words from saved library
+        console.log("[MatchEngine] Loading saved words for level:", level);
         const cefrWords = await WL.CEFR.loadWordsForLevel(level);
         console.log(
           "[MatchEngine] CEFR words count:",
@@ -88,7 +88,7 @@ document.addEventListener("DOMContentLoaded", function () {
         );
 
         if (!cefrWords?.length) {
-          console.error("[MatchEngine] No CEFR words found for level", level);
+          console.error("[MatchEngine] No saved words found for match game");
           return;
         }
 
@@ -114,49 +114,23 @@ document.addEventListener("DOMContentLoaded", function () {
           // Translate CEFR word using Google Translate API
           let translation = "";
           try {
-            // Use Google Translate API (same as main translate feature)
-            const url = `https://translate.google.com/translate_a/single?client=gtx&sl=en&tl=tr&dt=t&q=${encodeURIComponent(word)}`;
-            const res = await fetch(url);
-            if (res.ok) {
-              const data = await res.json();
-              if (Array.isArray(data) && Array.isArray(data[0])) {
-                for (const sentence of data[0]) {
-                  if (
-                    Array.isArray(sentence) &&
-                    typeof sentence[0] === "string"
-                  ) {
-                    translation += sentence[0];
-                  }
-                }
-              }
-            }
-            translation = translation.trim();
+            const result = await WL.Translate.translate({ text: word, source: "en", target: "tr" });
+            translation = (result.ok ? result.translation : "").trim();
             console.log(
-              "[MatchEngine] Google translate for",
+              "[MatchEngine] Translate for",
               word,
               ":",
               translation,
+              result.provider,
             );
           } catch (err) {
             console.error(
-              "[MatchEngine] Google translate error for",
+              "[MatchEngine] Translate error for",
               word,
               ":",
               err,
             );
-            // Fallback to mymemory API
-            try {
-              translation = await WL.API.cevir(word, "en", "tr");
-              translation = (translation || "").trim();
-              console.log(
-                "[MatchEngine] Fallback mymemory for",
-                word,
-                ":",
-                translation,
-              );
-            } catch (err2) {
-              translation = "";
-            }
+            translation = "";
           }
           // Validate translation - reject if it looks like garbage
           if (
