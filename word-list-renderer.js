@@ -49,6 +49,9 @@ document.addEventListener("DOMContentLoaded", function () {
           const isFav = item.is_favorite;
           const word = item.word || "Bilinmiyor";
           const meaning = item.meaning || item.translation || "";
+          const displayMeaning = WL.Translate?.formatMeaning
+            ? WL.Translate.formatMeaning(meaning, "Turkish")
+            : meaning;
           const tags = Array.isArray(item.tags) ? item.tags : [];
 
           // Apply favorite filter
@@ -124,7 +127,7 @@ document.addEventListener("DOMContentLoaded", function () {
                                     <div class="word-line">
                                     <span class="word-text" title="Kopyalamak için tıkla">${word}</span>
                                     </div>
-                                    ${meaning ? `<span class="meaning-text">${meaning}</span>` : ""}
+                                    ${displayMeaning ? `<span class="meaning-text">${displayMeaning}</span>` : ""}
                                     ${contextHtml}
                                     ${tagChipsHtml}
                                     ${otherMeaningsHtml}

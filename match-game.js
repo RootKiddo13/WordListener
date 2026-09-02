@@ -61,7 +61,7 @@ document.addEventListener("DOMContentLoaded", function () {
         wordCards.push({ pairId: p.pairId, text: p.word, type: "word" });
         translationCards.push({
           pairId: p.pairId,
-          text: p.translation,
+          text: WL.Translate.formatMeaning(p.translation, "Turkish"),
           type: "translation",
         });
       }
@@ -115,7 +115,7 @@ document.addEventListener("DOMContentLoaded", function () {
           let translation = "";
           try {
             const result = await WL.Translate.translate({ text: word, source: "en", target: "tr" });
-            translation = (result.ok ? result.translation : "").trim();
+            translation = WL.Translate.formatMeaning((result.ok ? result.translation : "").trim(), "Turkish");
             console.log(
               "[MatchEngine] Translate for",
               word,

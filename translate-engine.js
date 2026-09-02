@@ -177,9 +177,36 @@
     }
   }
 
+  function formatMeaning(text, language) {
+    const raw = String(text || "").trim();
+    if (!raw) return "";
+    const locales = {
+      English: "en",
+      Turkish: "tr",
+      French: "fr",
+      German: "de",
+      Spanish: "es",
+      Italian: "it",
+      en: "en",
+      tr: "tr",
+      fr: "fr",
+      de: "de",
+      es: "es",
+      it: "it",
+    };
+    const locale = locales[language] || "tr";
+    return raw
+      .replace(/[^\p{L}\p{N}\s-]+/gu, " ")
+      .replace(/\s+/g, " ")
+      .replace(/^-+|-+$/g, "")
+      .trim()
+      .toLocaleLowerCase(locale);
+  }
+
   root.WL = root.WL || {};
   root.WL.Translate = {
     translate,
     languageCode,
+    formatMeaning,
   };
 })(typeof globalThis !== "undefined" ? globalThis : window);

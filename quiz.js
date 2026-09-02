@@ -217,8 +217,8 @@ document.addEventListener("DOMContentLoaded", function () {
     },
 
     applyAnsweredUI(answer, current) {
-      const currentMeaning = current.meaning || current.translation;
-      const selectedMeaning = answer?.selectedMeaning;
+        const currentMeaning = WL.Translate.formatMeaning(current.meaning || current.translation || "", "Turkish");
+        const selectedMeaning = answer?.selectedMeaning;
 
       document.querySelectorAll("#quiz-options button").forEach((btn) => {
         const icon = btn.querySelector(".quiz-opt-icon");
@@ -288,10 +288,10 @@ document.addEventListener("DOMContentLoaded", function () {
         const pool = Array.isArray(State.quiz.sourceWords)
           ? State.quiz.sourceWords
           : [];
-        const currentMeaning = current.meaning || current.translation;
+        const currentMeaning = WL.Translate.formatMeaning(current.meaning || current.translation || "", "Turkish");
         const others = pool.filter(
           (w) =>
-            (w.meaning || w.translation) !== currentMeaning &&
+            WL.Translate.formatMeaning(w.meaning || w.translation || "", "Turkish") !== currentMeaning &&
             this.isQuizable(w),
         );
         const options = this.shuffle([
@@ -302,7 +302,7 @@ document.addEventListener("DOMContentLoaded", function () {
         DOM.quizOptions.innerHTML = "";
 
         options.forEach((opt) => {
-          const optMeaning = opt.meaning || opt.translation;
+          const optMeaning = WL.Translate.formatMeaning(opt.meaning || opt.translation || "", "Turkish");
           const btn = document.createElement("button");
           btn.className = "quiz-opt-btn";
           btn.innerHTML = `

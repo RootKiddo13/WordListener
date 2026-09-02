@@ -243,7 +243,9 @@ document.addEventListener("DOMContentLoaded", function () {
         const item = document.createElement("div");
         item.className = "other-meanings-item";
         const text = document.createElement("span");
-        text.textContent = m;
+        text.textContent = WL.Translate?.formatMeaning
+          ? WL.Translate.formatMeaning(m, "Turkish")
+          : m;
         item.appendChild(text);
         listEl.appendChild(item);
       }

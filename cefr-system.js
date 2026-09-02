@@ -177,7 +177,9 @@ document.addEventListener("DOMContentLoaded", function () {
     function renderWord(word, meaningText) {
       if (DOM.cefrRandomWord) DOM.cefrRandomWord.textContent = word;
       if (DOM.cefrRandomMeaning)
-        DOM.cefrRandomMeaning.textContent = meaningText;
+        DOM.cefrRandomMeaning.textContent = WL.Translate?.formatMeaning
+          ? WL.Translate.formatMeaning(meaningText, "Turkish")
+          : meaningText;
     }
 
     function updateNavButtons() {

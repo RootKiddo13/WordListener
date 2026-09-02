@@ -187,7 +187,7 @@ document.addEventListener("DOMContentLoaded", function () {
         const row = latestWords.find((item) => norm(item.word) === norm(candidate.word));
         if (!row || !hasFailedTranslation(row)) continue;
 
-        row.meaning = result.translation;
+        row.meaning = WL.Translate.formatMeaning(result.translation, "Turkish");
         row.alternatives = result.alternatives;
         row.translationStatus = "ok";
         row.translationError = "";
@@ -225,7 +225,9 @@ document.addEventListener("DOMContentLoaded", function () {
 
       const newRow = {
         word: trimmed,
-        meaning: meaning || "",
+        meaning: meaning && meaning !== "Çeviri alınamadı"
+          ? WL.Translate.formatMeaning(meaning, "Turkish")
+          : meaning || "",
         example: example || "",
         is_favorite: false,
         created_at: Date.now(),
