@@ -1,5 +1,7 @@
 export type ExerciseType = 'meaning' | 'recall' | 'spelling' | 'listening'
 
+export type SrsRating = 'again' | 'hard' | 'good' | 'easy'
+
 export type AdaptiveWordScore = {
   wordId: string
   adaptiveReviewScore: number
@@ -8,6 +10,7 @@ export type AdaptiveWordScore = {
   lastAnsweredAt?: string
   nextReviewAt?: string
   intervalDays?: number
+  easeFactor?: number
 }
 
 export const LEARNING_SCORES_STORAGE_KEY = 'wordlistener.learning-scores.v1'
@@ -103,6 +106,88 @@ export function recordLearningResult(
   }
 
   return { score: exerciseScore, scores: { ...scores, [input.wordId]: nextScore } }
+}
+
+const SRS_INTERVALS: Record<SrsRating, number> = {
+  again: 0,
+  hard: 1,
+  good: 3,
+  easy: 7,
+}
+
+const SRS_EASE_DELTA: Record<SrsRating, number> = {
+  again: -0.2,
+  hard: -0.05,
+  good: 0,
+  easy: 0.15,
+}
+
+export function recordSrsRating(
+  scores: Record<string, AdaptiveWordScore>,
+  input: {
+    wordId: string
+    rating: SrsRating
+    exercise?: ExerciseType
+    responseMs?: number
+    answeredAt?: string
+  },
+) {
+  const exercise = input.exercise ?? 'meaning'
+  const correct = input.rating !== 'again'
+  const responseMs = input.responseMs ?? 0
+  const answeredAt = input.answeredAt ?? new Date().toISOString()
+  const previous = scores[input.wordId] ?? {
+    wordId: input.wordId,
+    adaptiveReviewScore: 50,
+    exerciseScores: {},
+    attempts: 0,
+    easeFactor: 2.5,
+  }
+  const previousExerciseScore = previous.exerciseScores[exercise] ?? 50
+  const exerciseScore = calculateExerciseScore(correct, responseMs, previousExerciseScore, previous.lastAnsweredAt)
+  const previousEase = previous.easeFactor ?? 2.5
+  const easeFactor = Math.min(3, Math.max(1.3, previousEase + SRS_EASE_DELTA[input.rating]))
+  const baseInterval = SRS_INTERVALS[input.rating]
+  const intervalDays = input.rating === 'again'
+    ? 0
+    : Math.min(90, Math.max(1, Math.round((previous.intervalDays || 1) * easeFactor * (baseInterval / 3))))
+  const nextReviewAt = new Date(
+    Date.parse(answeredAt) + Math.max(intervalDays, input.rating === 'again' ? 0 : 1) * 24 * 60 * 60 * 1000,
+  ).toISOString()
+  const nextScore: AdaptiveWordScore = {
+    ...previous,
+    exerciseScores: { ...previous.exerciseScores, [exercise]: exerciseScore },
+    adaptiveReviewScore: Math.round((previous.adaptiveReviewScore * 0.7) + (exerciseScore * 0.3)),
+    attempts: previous.attempts + 1,
+    lastAnsweredAt: answeredAt,
+    intervalDays,
+    easeFactor,
+    nextReviewAt: input.rating === 'again'
+      ? answeredAt
+      : nextReviewAt,
+  }
+
+  return { score: exerciseScore, scores: { ...scores, [input.wordId]: nextScore }, correct }
+}
+
+export function clearExerciseWeaknesses(
+  scores: Record<string, AdaptiveWordScore>,
+  items: Array<{ wordId: string; exercise: ExerciseType }>,
+): Record<string, AdaptiveWordScore> {
+  if (!items.length) return scores
+
+  const nextScores = { ...scores }
+  for (const item of items) {
+    const previous = nextScores[item.wordId]
+    if (!previous) continue
+
+    nextScores[item.wordId] = {
+      ...previous,
+      exerciseScores: { ...previous.exerciseScores, [item.exercise]: 100 },
+    }
+  }
+
+  return nextScores
 }
 
 function isAdaptiveWordScore(value: unknown): value is AdaptiveWordScore {

@@ -34,15 +34,21 @@ export function validateMinPool(count: number, minimum = 4): boolean {
   return count >= minimum
 }
 
-export function buildMcqOptions(correctMeaning: string, sourceMeanings: string[]): string[] {
+export function buildMcqOptions(
+  correctMeaning: string,
+  sourceMeanings: string[],
+  usedDistractors: ReadonlySet<string> = new Set(),
+): string[] {
+  const normalizedCorrect = correctMeaning.trim()
   const uniqueMeanings = [...new Set(sourceMeanings.map((meaning) => meaning.trim()).filter(Boolean))]
-  const distractors = shuffle(
-    uniqueMeanings.filter((meaning) => meaning !== correctMeaning),
-  ).slice(0, 3)
+  const candidates = uniqueMeanings.filter((meaning) => meaning !== normalizedCorrect)
+  const fresh = shuffle(candidates.filter((meaning) => !usedDistractors.has(meaning)))
+  const recycled = shuffle(candidates.filter((meaning) => usedDistractors.has(meaning)))
+  const distractors = [...fresh, ...recycled].slice(0, 3)
 
   if (distractors.length < 3) {
-    return shuffle([correctMeaning, ...distractors])
+    return shuffle([normalizedCorrect, ...distractors])
   }
 
-  return shuffle([correctMeaning, ...distractors])
+  return shuffle([normalizedCorrect, ...distractors])
 }

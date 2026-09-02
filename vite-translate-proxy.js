@@ -36,6 +36,62 @@ function sendJson(res, status, body) {
   res.end(JSON.stringify(body))
 }
 
+async function translateAzure(text, source, target) {
+  const key = process.env.AZURE_TRANSLATOR_KEY
+  if (!key) return ''
+
+  const params = new URLSearchParams({ 'api-version': '3.0', to: target })
+  if (source && source !== 'auto') params.set('from', source)
+
+  const headers = {
+    'Content-Type': 'application/json',
+    'Ocp-Apim-Subscription-Key': key,
+  }
+  if (process.env.AZURE_TRANSLATOR_REGION) {
+    headers['Ocp-Apim-Subscription-Region'] = process.env.AZURE_TRANSLATOR_REGION
+  }
+
+  const azureResponse = await fetch(`${AZURE_ENDPOINT}?${params}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify([{ Text: text }]),
+  })
+  if (!azureResponse.ok) return ''
+
+  const data = await azureResponse.json()
+  const translation = data?.[0]?.translations?.[0]?.text
+  return typeof translation === 'string' ? translation.trim() : ''
+}
+
+async function translateGoogle(text, source, target) {
+  const params = new URLSearchParams({
+    client: 'gtx',
+    sl: source === 'auto' ? 'auto' : source,
+    tl: target,
+    dt: 't',
+    q: text,
+  })
+  const response = await fetch(`https://translate.googleapis.com/translate_a/single?${params}`)
+  if (!response.ok) return ''
+  const data = await response.json()
+  if (!Array.isArray(data?.[0])) return ''
+  return data[0].map((part) => (Array.isArray(part) ? part[0] : '')).filter(Boolean).join('').trim()
+}
+
+async function translateMyMemory(text, source, target) {
+  const params = new URLSearchParams({
+    q: text,
+    langpair: `${source === 'auto' ? 'en' : source}|${target}`,
+  })
+  const response = await fetch(`https://api.mymemory.translated.net/get?${params}`)
+  if (!response.ok) return ''
+  const payload = await response.json()
+  const translation = payload?.responseData?.translatedText
+  if (typeof translation !== 'string' || !translation.trim()) return ''
+  if (/mymemory warning|query length limit exceeded|please try again|quota|daily limit/i.test(translation)) return ''
+  return translation.trim()
+}
+
 async function handleTranslate(req, res) {
   if (req.method === 'OPTIONS') {
     res.statusCode = 204
@@ -45,12 +101,6 @@ async function handleTranslate(req, res) {
   }
   if (req.method !== 'POST') {
     sendJson(res, 405, { error: 'Method not allowed' })
-    return
-  }
-
-  const key = process.env.AZURE_TRANSLATOR_KEY
-  if (!key) {
-    sendJson(res, 503, { error: 'Azure translator is not configured' })
     return
   }
 
@@ -70,40 +120,41 @@ async function handleTranslate(req, res) {
 
   const source = languageCode(payload.sourceLanguage || payload.source)
   const target = languageCode(payload.targetLanguage || payload.target || 'tr')
-  const params = new URLSearchParams({ 'api-version': '3.0', to: target })
-  if (source && source !== 'auto') params.set('from', source)
 
-  const headers = {
-    'Content-Type': 'application/json',
-    'Ocp-Apim-Subscription-Key': key,
+  let translation = ''
+  let provider = ''
+
+  try {
+    translation = await translateAzure(text, source, target)
+    if (translation) provider = 'azure'
+  } catch {
+    translation = ''
   }
-  if (process.env.AZURE_TRANSLATOR_REGION) {
-    headers['Ocp-Apim-Subscription-Region'] = process.env.AZURE_TRANSLATOR_REGION
+
+  if (!translation) {
+    try {
+      translation = await translateGoogle(text, source, target)
+      if (translation) provider = 'google'
+    } catch {
+      translation = ''
+    }
   }
 
-  const azureResponse = await fetch(`${AZURE_ENDPOINT}?${params}`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify([{ Text: text }]),
-  })
+  if (!translation) {
+    try {
+      translation = await translateMyMemory(text, source, target)
+      if (translation) provider = 'mymemory'
+    } catch {
+      translation = ''
+    }
+  }
 
-  if (!azureResponse.ok) {
-    sendJson(res, 502, { error: `Azure HTTP ${azureResponse.status}` })
+  if (!translation) {
+    sendJson(res, 502, { error: 'No translation provider returned a result' })
     return
   }
 
-  const data = await azureResponse.json()
-  const translation = data?.[0]?.translations?.[0]?.text
-  if (typeof translation !== 'string' || !translation.trim()) {
-    sendJson(res, 502, { error: 'Azure returned no translation' })
-    return
-  }
-
-  sendJson(res, 200, {
-    translation: translation.trim(),
-    provider: 'azure',
-    detectedSource: data?.[0]?.detectedLanguage?.language || source,
-  })
+  sendJson(res, 200, { translation, provider, detectedSource: source })
 }
 
 function buildGoogleTtsUrl(text, tl) {

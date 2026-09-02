@@ -1,6 +1,6 @@
 import { translateText } from './translator'
+import { formatMeaningText } from './meaning'
 import {
-  loadWordCatalogEntries,
   pickExplorerBatch,
 } from './word-catalog'
 
@@ -20,29 +20,28 @@ function nextSeed() {
 }
 
 async function buildFeed(seed: number, targetLanguage: string, signal?: AbortSignal): Promise<ExplorerFeed> {
-  const entries = await loadWordCatalogEntries()
-  const batch = pickExplorerBatch(entries, seed)
+  const batch = await pickExplorerBatch(seed)
   const meanings: Record<string, string> = {}
 
   await Promise.all(batch.map(async (entry) => {
     const key = entry.word.toLocaleLowerCase()
     if (entry.meaning) {
-      meanings[key] = entry.meaning
+      meanings[key] = formatMeaningText(entry.meaning, targetLanguage)
       return
     }
     if (targetLanguage === 'English') {
-      meanings[key] = entry.word
+      meanings[key] = formatMeaningText(entry.word, targetLanguage)
       return
     }
     try {
-      meanings[key] = await translateText({
+      meanings[key] = formatMeaningText(await translateText({
         text: entry.word,
         sourceLanguage: 'English',
         targetLanguage,
         signal,
-      })
+      }), targetLanguage)
     } catch {
-      meanings[key] = entry.word
+      meanings[key] = formatMeaningText(entry.word, targetLanguage)
     }
   }))
 

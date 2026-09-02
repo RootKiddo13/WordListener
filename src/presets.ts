@@ -1,6 +1,7 @@
+import type { CefrLevel } from './word-catalog'
 import type { StudyMode } from './sessions'
 
-export type PresetPool = 'all' | 'queued' | 'mistakes' | 'favorites' | 'tag'
+export type PresetPool = 'all' | 'queued' | 'mistakes' | 'favorites' | 'tag' | 'catalog'
 
 export type StudyPreset = {
   id: string
@@ -9,6 +10,7 @@ export type StudyPreset = {
   mode: StudyMode
   size: number
   tag?: string
+  cefrLevels?: CefrLevel[]
 }
 
 export const PRESETS_STORAGE_KEY = 'wordlistener.study-presets.v1'
@@ -28,7 +30,14 @@ export function savePresets(presets: StudyPreset[]) {
   localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(presets))
 }
 
-export function createPreset(name: string, pool: PresetPool, mode: StudyMode, size: number, tag?: string): StudyPreset {
+export function createPreset(
+  name: string,
+  pool: PresetPool,
+  mode: StudyMode,
+  size: number,
+  tag?: string,
+  cefrLevels?: CefrLevel[],
+): StudyPreset {
   return {
     id: `preset-${Date.now()}`,
     name: name.trim() || 'Untitled preset',
@@ -36,8 +45,11 @@ export function createPreset(name: string, pool: PresetPool, mode: StudyMode, si
     mode,
     size,
     ...(tag ? { tag } : {}),
+    ...(cefrLevels?.length ? { cefrLevels } : {}),
   }
 }
+
+const VALID_POOLS = new Set<PresetPool>(['all', 'queued', 'mistakes', 'favorites', 'tag', 'catalog'])
 
 function isPreset(value: unknown): value is StudyPreset {
   if (!value || typeof value !== 'object') return false
@@ -45,8 +57,13 @@ function isPreset(value: unknown): value is StudyPreset {
   return (
     typeof preset.id === 'string' &&
     typeof preset.name === 'string' &&
-    (preset.pool === 'all' || preset.pool === 'queued' || preset.pool === 'mistakes' || preset.pool === 'favorites' || preset.pool === 'tag') &&
+    typeof preset.pool === 'string' &&
+    VALID_POOLS.has(preset.pool as PresetPool) &&
     typeof preset.mode === 'string' &&
-    typeof preset.size === 'number'
+    typeof preset.size === 'number' &&
+    (preset.cefrLevels === undefined || (
+      Array.isArray(preset.cefrLevels) &&
+      preset.cefrLevels.every((level) => typeof level === 'string')
+    ))
   )
 }

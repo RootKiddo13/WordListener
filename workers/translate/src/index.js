@@ -36,6 +36,63 @@ function languageCode(language) {
   return codes[value] || value.toLowerCase() || 'en'
 }
 
+async function translateAzure(text, source, target, env) {
+  if (!env.AZURE_TRANSLATOR_KEY) return { translation: '', detectedSource: source }
+
+  const params = new URLSearchParams({ 'api-version': '3.0', to: target })
+  if (source && source !== 'auto') params.set('from', source)
+
+  const azureResponse = await fetch(`${AZURE_ENDPOINT}?${params}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Ocp-Apim-Subscription-Key': env.AZURE_TRANSLATOR_KEY,
+      ...(env.AZURE_TRANSLATOR_REGION
+        ? { 'Ocp-Apim-Subscription-Region': env.AZURE_TRANSLATOR_REGION }
+        : {}),
+    },
+    body: JSON.stringify([{ Text: text }]),
+  })
+  if (!azureResponse.ok) return { translation: '', detectedSource: source }
+
+  const data = await azureResponse.json()
+  const translation = data?.[0]?.translations?.[0]?.text
+  const detectedSource = data?.[0]?.detectedLanguage?.language || source
+  return {
+    translation: typeof translation === 'string' ? translation.trim() : '',
+    detectedSource,
+  }
+}
+
+async function translateGoogle(text, source, target) {
+  const params = new URLSearchParams({
+    client: 'gtx',
+    sl: source === 'auto' ? 'auto' : source,
+    tl: target,
+    dt: 't',
+    q: text,
+  })
+  const response = await fetch(`https://translate.googleapis.com/translate_a/single?${params}`)
+  if (!response.ok) return ''
+  const data = await response.json()
+  if (!Array.isArray(data?.[0])) return ''
+  return data[0].map((part) => (Array.isArray(part) ? part[0] : '')).filter(Boolean).join('').trim()
+}
+
+async function translateMyMemory(text, source, target) {
+  const params = new URLSearchParams({
+    q: text,
+    langpair: `${source === 'auto' ? 'en' : source}|${target}`,
+  })
+  const response = await fetch(`https://api.mymemory.translated.net/get?${params}`)
+  if (!response.ok) return ''
+  const payload = await response.json()
+  const translation = payload?.responseData?.translatedText
+  if (typeof translation !== 'string' || !translation.trim()) return ''
+  if (/mymemory warning|query length limit exceeded|please try again|quota|daily limit/i.test(translation)) return ''
+  return translation.trim()
+}
+
 async function handleTts(request) {
   if (request.method !== 'GET') {
     return json({ error: 'Method not allowed' }, 405)
@@ -67,6 +124,64 @@ async function handleTts(request) {
   })
 }
 
+async function handleTranslate(request, env) {
+  if (request.method !== 'POST') {
+    return json({ error: 'Method not allowed' }, 405)
+  }
+
+  let payload
+  try {
+    payload = await request.json()
+  } catch {
+    return json({ error: 'Invalid JSON' }, 400)
+  }
+
+  const text = String(payload?.text || '').trim()
+  if (!text) return json({ error: 'Missing text' }, 400)
+
+  const source = languageCode(payload.sourceLanguage || payload.source || '')
+  const target = languageCode(payload.targetLanguage || payload.target || 'tr')
+
+  let translation = ''
+  let provider = ''
+  let detectedSource = source
+
+  try {
+    const azure = await translateAzure(text, source, target, env)
+    if (azure.translation) {
+      translation = azure.translation
+      provider = 'azure'
+      detectedSource = azure.detectedSource || source
+    }
+  } catch {
+    translation = ''
+  }
+
+  if (!translation) {
+    try {
+      translation = await translateGoogle(text, source, target)
+      if (translation) provider = 'google'
+    } catch {
+      translation = ''
+    }
+  }
+
+  if (!translation) {
+    try {
+      translation = await translateMyMemory(text, source, target)
+      if (translation) provider = 'mymemory'
+    } catch {
+      translation = ''
+    }
+  }
+
+  if (!translation) {
+    return json({ error: 'No translation provider returned a result' }, 502)
+  }
+
+  return json({ translation, provider, detectedSource })
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') {
@@ -78,55 +193,6 @@ export default {
       return handleTts(request)
     }
 
-    if (request.method !== 'POST') {
-      return json({ error: 'Method not allowed' }, 405)
-    }
-    if (!env.AZURE_TRANSLATOR_KEY) {
-      return json({ error: 'Azure translator is not configured' }, 503)
-    }
-
-    let payload
-    try {
-      payload = await request.json()
-    } catch {
-      return json({ error: 'Invalid JSON' }, 400)
-    }
-
-    const text = String(payload?.text || '').trim()
-    if (!text) return json({ error: 'Missing text' }, 400)
-
-    const source = languageCode(payload.sourceLanguage || payload.source || '')
-    const target = languageCode(payload.targetLanguage || payload.target || 'tr')
-    const params = new URLSearchParams({ 'api-version': '3.0', to: target })
-    if (source && source !== 'auto') params.set('from', source)
-
-    const azureResponse = await fetch(`${AZURE_ENDPOINT}?${params}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Ocp-Apim-Subscription-Key': env.AZURE_TRANSLATOR_KEY,
-        ...(env.AZURE_TRANSLATOR_REGION
-          ? { 'Ocp-Apim-Subscription-Region': env.AZURE_TRANSLATOR_REGION }
-          : {}),
-      },
-      body: JSON.stringify([{ Text: text }]),
-    })
-
-    if (!azureResponse.ok) {
-      return json({ error: `Azure HTTP ${azureResponse.status}` }, 502)
-    }
-
-    const data = await azureResponse.json()
-    const translation = data?.[0]?.translations?.[0]?.text
-    const detectedSource = data?.[0]?.detectedLanguage?.language || source
-    if (typeof translation !== 'string' || !translation.trim()) {
-      return json({ error: 'Azure returned no translation' }, 502)
-    }
-
-    return json({
-      translation: translation.trim(),
-      provider: 'azure',
-      detectedSource,
-    })
+    return handleTranslate(request, env)
   },
 }

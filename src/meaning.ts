@@ -1,5 +1,27 @@
 import type { WordRecord } from './types'
 
+const MEANING_LOCALES: Record<string, string> = {
+  English: 'en',
+  Turkish: 'tr',
+  French: 'fr',
+  German: 'de',
+  Spanish: 'es',
+  Italian: 'it',
+}
+
+/** Meanings are always lowercase, without punctuation. */
+export function formatMeaningText(text: string, language = 'Turkish'): string {
+  const raw = text.trim()
+  if (!raw) return ''
+  const locale = MEANING_LOCALES[language] ?? 'en'
+  return raw
+    .replace(/[^\p{L}\p{N}\s-]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^-+|-+$/g, '')
+    .trim()
+    .toLocaleLowerCase(locale)
+}
+
 export function meaningLanguageOf(word: Pick<WordRecord, 'meaningLanguage'>): string {
   return word.meaningLanguage || 'English'
 }
@@ -20,7 +42,7 @@ export function migrateMeaningFields(word: WordRecord): WordRecord {
   const existingDetailed = word.detailedMeaning?.trim() ?? ''
   const meaningTranslations = { ...(word.meaningTranslations ?? {}) }
   const detailedMeaningTranslations = { ...(word.detailedMeaningTranslations ?? {}) }
-  const translation = word.id === 'abandon' ? 'bırakmak' : word.translation?.trim() ?? ''
+  const translation = word.translation?.trim() ?? ''
 
   if (!existingDetailed && looksLikeDetailedDefinition(meaning)) {
     for (const [language, value] of Object.entries(meaningTranslations)) {
@@ -49,33 +71,88 @@ export function migrateMeaningFields(word: WordRecord): WordRecord {
   }
 }
 
+export function meaningEchoesWord(text: string, word: string, language: string): boolean {
+  const normalizedWord = formatMeaningText(word, language)
+  if (!normalizedWord) return false
+  const normalizedText = formatMeaningText(text, language)
+  return Boolean(normalizedText) && normalizedText === normalizedWord
+}
+
+function pickMeaningCandidate(text: string | undefined, word: WordRecord, targetLanguage: string): string {
+  const value = text?.trim() ?? ''
+  if (!value || meaningEchoesWord(value, word.word, targetLanguage)) return ''
+  return formatMeaningText(value, targetLanguage)
+}
+
 export function displayedMeaning(word: WordRecord, targetLanguage: string): string {
   if (targetLanguage !== meaningLanguageOf(word)) {
-    if (word.translation?.trim()) return word.translation.trim()
-    return word.meaningTranslations?.[targetLanguage] ?? word.meaning
+    const fromTranslation = pickMeaningCandidate(word.translation, word, targetLanguage)
+    if (fromTranslation) return fromTranslation
+    const fromLocalized = pickMeaningCandidate(word.meaningTranslations?.[targetLanguage], word, targetLanguage)
+    if (fromLocalized) return fromLocalized
+    const detailed = word.detailedMeaningTranslations?.[targetLanguage]?.trim()
+    if (detailed && !meaningEchoesWord(detailed, word.word, targetLanguage)) {
+      const parts = formatMeaningText(detailed, targetLanguage).split(/\s+/)
+      if (parts.length <= 8) return parts.join(' ')
+      return `${parts.slice(0, 8).join(' ')}…`
+    }
+    return ''
   }
-  return word.meaning
+
+  const fromMeaning = pickMeaningCandidate(word.meaning, word, targetLanguage)
+  if (fromMeaning) return fromMeaning
+
+  const detailed = displayedDetailedMeaning(word, targetLanguage)
+  if (detailed && !meaningEchoesWord(detailed, word.word, targetLanguage)) {
+    const words = detailed.split(/\s+/)
+    if (words.length <= 8) return detailed
+    return `${words.slice(0, 8).join(' ')}…`
+  }
+
+  return ''
+}
+
+/** Spelling study prompt: prefer localized meaning and never echo the word itself. */
+export function studySpellingPrompt(word: WordRecord, targetLanguage: string): string {
+  const normalizedWord = word.word.trim().toLocaleLowerCase()
+  const candidates = [
+    targetLanguage !== meaningLanguageOf(word) ? word.translation : '',
+    word.meaningTranslations?.[targetLanguage],
+    targetLanguage !== meaningLanguageOf(word) ? word.meaning : '',
+    word.meaning,
+  ]
+
+  for (const candidate of candidates) {
+    const formatted = formatMeaningText(candidate ?? '', targetLanguage)
+    if (formatted && formatted.toLocaleLowerCase() !== normalizedWord) return formatted
+  }
+
+  return ''
 }
 
 export function displayedDetailedMeaning(word: WordRecord, targetLanguage: string): string {
   const detailed = word.detailedMeaning?.trim() ?? ''
   if (!detailed) return ''
-  if (targetLanguage === DICTIONARY_LANGUAGE) return detailed
-  return word.detailedMeaningTranslations?.[targetLanguage]?.trim() || detailed
+  if (targetLanguage === DICTIONARY_LANGUAGE) return formatMeaningText(detailed, targetLanguage)
+  const localized = word.detailedMeaningTranslations?.[targetLanguage]?.trim()
+  if (!localized) return ''
+  return formatMeaningText(localized, targetLanguage)
 }
 
 export function displayedOtherMeanings(word: WordRecord, targetLanguage: string): string[] {
   const source = word.otherMeanings?.filter(Boolean) ?? []
   if (!source.length) return []
-  if (targetLanguage === DICTIONARY_LANGUAGE) return source
+  if (targetLanguage === DICTIONARY_LANGUAGE) return source.map((meaning) => formatMeaningText(meaning, targetLanguage))
   const localized = word.otherMeaningTranslations?.[targetLanguage]
-  return localized?.length === source.length ? localized : source
+  if (!localized || localized.length !== source.length) return []
+  return localized.map((meaning) => formatMeaningText(meaning, targetLanguage))
 }
 
 export function needsMeaningTranslation(word: WordRecord, targetLanguage: string): boolean {
   if (targetLanguage === meaningLanguageOf(word)) return false
-  if (word.translation?.trim()) return false
-  if (word.meaningTranslations?.[targetLanguage]?.trim()) return false
+  if (word.translation?.trim() && !meaningEchoesWord(word.translation, word.word, targetLanguage)) return false
+  const localized = word.meaningTranslations?.[targetLanguage]
+  if (localized?.trim() && !meaningEchoesWord(localized, word.word, targetLanguage)) return false
   return Boolean(word.word.trim())
 }
 
@@ -94,12 +171,13 @@ export function needsOtherMeaningsTranslation(word: WordRecord, targetLanguage: 
 }
 
 export function withLocalizedMeaning(word: WordRecord, language: string, meaning = word.meaning): WordRecord {
+  const formatted = formatMeaningText(meaning, language)
   return {
     ...word,
     meaningLanguage: language,
     meaningTranslations: {
       ...word.meaningTranslations,
-      [language]: meaning,
+      [language]: formatted,
     },
   }
 }

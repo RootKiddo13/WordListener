@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Volume2Icon } from 'lucide-react'
 import type { UserSettings } from './settings'
 import { useI18n } from './i18n'
+import { splitTtsText } from './lib/tts-chunks'
 
-const GOOGLE_TTS_MAX_CHARS = 200
 const TTS_PROXY_URL = (import.meta.env.VITE_TTS_PROXY_URL as string | undefined) || '/api/tts'
 
 type ActiveSpeech = {
@@ -20,15 +20,17 @@ type PlayTtsOptions = {
 let activeSpeech: ActiveSpeech | null = null
 let currentAudio: HTMLAudioElement | null = null
 let currentUtterance: SpeechSynthesisUtterance | null = null
+let ttsRunId = 0
 
 type TtsButtonProps = {
   text: string
   settings: UserSettings
   compact?: boolean
   language?: string
+  disabled?: boolean
 }
 
-export function TtsButton({ text, settings, compact = false, language = 'English' }: TtsButtonProps) {
+export function TtsButton({ text, settings, compact = false, language = 'English', disabled = false }: TtsButtonProps) {
   const [isSpeaking, setIsSpeaking] = useState(false)
   const ownerToken = useRef(Symbol())
 
@@ -40,6 +42,8 @@ export function TtsButton({ text, settings, compact = false, language = 'English
   }, [])
 
   async function handleSpeak() {
+    if (disabled || !text.trim()) return
+
     if (isSpeaking) {
       stopTts()
       if (activeSpeech?.owner === ownerToken.current) activeSpeech = null
@@ -75,13 +79,20 @@ export function TtsButton({ text, settings, compact = false, language = 'English
   const label = isSpeaking ? t('tts.stop', { word: text }) : t('tts.play', { word: text })
 
   return (
-    <button className={`tts-button ${compact ? 'compact' : ''} ${isSpeaking ? 'speaking' : ''}`} onClick={(event) => { event.stopPropagation(); void handleSpeak() }} aria-label={label} title={label}>
+    <button
+      className={`tts-button ${compact ? 'compact' : ''} ${isSpeaking ? 'speaking' : ''}`}
+      onClick={(event) => { event.stopPropagation(); void handleSpeak() }}
+      disabled={disabled || !text.trim()}
+      aria-label={label}
+      title={label}
+    >
       <Volume2Icon aria-hidden="true" />
     </button>
   )
 }
 
 export function stopTts() {
+  ttsRunId += 1
   if (currentAudio) {
     currentAudio.onended = null
     currentAudio.onerror = null
@@ -100,25 +111,35 @@ export function stopTts() {
 
 /** Extension parity: Google TTS via proxy, speechSynthesis only as fallback. */
 export async function playTts(text: string, settings: UserSettings, options: PlayTtsOptions = {}) {
-  const trimmedText = text.trim().slice(0, GOOGLE_TTS_MAX_CHARS)
-  if (!trimmedText) return
+  const chunks = splitTtsText(text)
+  if (!chunks.length) return
 
   stopTts()
+  const runId = ttsRunId
+  const language = options.language ?? 'English'
 
-  const tl = toGoogleTl(options.language ?? 'English')
-  const params = new URLSearchParams({ text: trimmedText, tl })
+  for (const chunk of chunks) {
+    if (runId !== ttsRunId) return
+    if (activeSpeech && options.owner && activeSpeech.owner !== options.owner) return
+
+    try {
+      await playTtsChunk(chunk, settings, language)
+    } catch {
+      if (runId !== ttsRunId) return
+      await playSpeechSynthesisFallback(chunk, language, settings)
+    }
+  }
+}
+
+async function playTtsChunk(chunk: string, settings: UserSettings, language: string) {
+  const tl = toGoogleTl(language)
+  const params = new URLSearchParams({ text: chunk, tl })
   const audio = new Audio(`${TTS_PROXY_URL}?${params}`)
   audio.preload = 'auto'
   currentAudio = audio
   audio.volume = settings.pronunciationVolume
   audio.playbackRate = settings.playbackSpeed
-
-  try {
-    await waitForAudio(audio)
-  } catch {
-    currentAudio = null
-    await playSpeechSynthesisFallback(trimmedText, options.language ?? 'English', settings)
-  }
+  await waitForAudio(audio)
 }
 
 function waitForAudio(audio: HTMLAudioElement) {

@@ -1,31 +1,39 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, startTransition, type ChangeEvent, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, startTransition, lazy, Suspense, type ChangeEvent, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react'
 import { fetchWordIntelligence, needsDictionaryEnrichment } from './dictionary'
 import { normalizeWordIntelligence } from './intelligence'
 import {
   applyManualOrder,
   createWordRecord,
-  downloadTextFile,
-  exportLibraryCsv,
-  exportLibraryJson,
-  importPreviewItems,
   loadManualOrder,
   loadLibrary,
   localDateStamp,
   mergeExtensionWords,
   parseAddedAt,
-  previewJsonImport,
   saveManualOrder,
   saveLibrary,
   type ImportPreview,
 } from './library'
 import {
+  applyBackupImport,
+  buildExportContent,
+  parseBackupJson,
+  previewBackupImport,
+  type ExportContext,
+  type ExportFormat,
+  type ExportIncludeFlags,
+  type ExportScope,
+  type ImportOptions,
+} from './backup'
+import {
   languageOptions,
+  dailyGoalOptions,
   loadSettings,
   playbackSpeedOptions,
   pronunciationVolumeOptions,
   resetSettings,
   saveSettings,
   siteLanguageOptions,
+  defaultSettings,
   type SiteLanguage,
   type UserSettings,
 } from './settings'
@@ -37,14 +45,12 @@ import starFilledIcon from './assets/star-filled.png'
 import starOutlineIcon from './assets/star-outline.png'
 import libraryIcon from './assets/library-icon.png'
 import inboxIcon from './assets/inbox-icon.png'
-import reviewIcon from './assets/review-icon.png'
-import mistakesIcon from './assets/mistakes-icon.png'
 import explorerIcon from './assets/explorer-icon.png'
-import translatorIcon from './assets/translator-icon.jpg'
+import translatorIcon from './assets/translator-icon.png'
 import studyIcon from './assets/study-icon.png'
 import sessionsIcon from './assets/sessions-icon.png'
 import settingsIcon from './assets/settings-icon.png'
-import importExportIcon from './assets/import-export-icon.png'
+import importExportIcon from './assets/import-export-icon.svg'
 import logoIcon from './assets/logo-icon.png'
 import extensionIcon from './assets/extension-icon.png'
 import moveUpIcon from './assets/move-up-icon.png'
@@ -58,39 +64,95 @@ import {
   MAX_ACTIVE_SESSIONS,
   saveSessions,
   sessionProgress,
+  sessionSummary,
+  filterSessionsByStatus,
+  formatStudyDuration,
+  getLastSessionId,
+  pickDefaultSessionId,
+  sessionStudyDurationMs,
+  sortSessionsForDisplay,
   type ExerciseType,
+  type ListeningKind,
+  type SessionStatusFilter,
   type StudyMode,
   type StudySession,
+  isParagraphListening,
 } from './sessions'
 import {
+  clearExerciseWeaknesses,
   loadAdaptiveScores,
   loadReviewsPaused,
   recordLearningResult,
+  recordSrsRating,
   saveAdaptiveScores,
   saveReviewsPaused,
   type AdaptiveWordScore,
+  type SrsRating,
 } from './learning-intelligence'
+import {
+  loadLearningGoals,
+  recordWordsStudied,
+  saveLearningGoals,
+  syncDailyGoal,
+  type LearningGoalsState,
+} from './lib/learning-goals'
 import { translateText } from './translator'
 import {
   displayedDetailedMeaning,
   displayedMeaning,
   displayedOtherMeanings,
+  formatMeaningText,
+  studySpellingPrompt,
   needsDetailedMeaningTranslation,
   needsMeaningTranslation,
   needsOtherMeaningsTranslation,
   withLocalizedMeaning,
 } from './meaning'
 import { findExplorerEntry, explorerEntries, type ExplorerEntry } from './explorer'
-import { getCatalogEntry, getCatalogSize, loadWordCatalog, loadWordCatalogEntries, resolveCefrLevel, type CefrLevel } from './word-catalog'
+import { getCatalogEntry, getCatalogSize, loadCatalogIndex, pickExplorerBatch, pickRandomCatalogEntry, resolveCefrLevel, CEFR_LEVELS, type CatalogEntry, type CefrLevel } from './word-catalog'
 import { ensureExplorerFeed, getExplorerFeed } from './explorer-feed'
 import { createPreset, loadPresets, savePresets, type PresetPool, type StudyPreset } from './presets'
+import { prepareCatalogStudyPool } from './lib/catalog-study'
+import { filterStudyPoolWords, normalizeCefrLevels, resolvePoolWords } from './lib/study-pool'
+import { getPassageById, difficultyToCefr, passageQuestionId, passagesForLevels, pickPassage, loadListeningCatalog, LISTENING_DIFFICULTIES, type ListeningDifficulty } from './lib/listening-passages'
+import { PassageListeningSession } from './components/PassageListeningSession'
 import { requestExtensionWords } from './extension-bridge'
 import { I18nProvider, createTranslator, languageLabelKey, localeTag, useI18n, useLocale, type MessageKey } from './i18n'
 import { SiGithub, SiX, SiYoutube } from 'react-icons/si'
-import { BotIcon } from 'lucide-react'
+import { BotIcon, ChevronLeft, ChevronRight, Shuffle, Sparkles } from 'lucide-react'
 import { FilterMenu, type FilterMenuOption } from './components/FilterMenu'
+import { ConfirmDialog } from './components/ConfirmDialog'
+import { LearningStatsPanel } from './components/LearningStatsPanel'
+import { MaturityBadge } from './components/MaturityBadge'
+import { ExtensionOnboardingPanel } from './components/ExtensionOnboardingPanel'
+import { LibraryEmptyOnboarding } from './components/LibraryEmptyOnboarding'
+import { ReadingModePanel } from './components/ReadingModePanel'
+import { ThematicPacksPanel } from './components/ThematicPacksPanel'
 import { SearchField } from './components/SearchField'
+import { AuthPage } from './components/AuthPage'
+import { AccountMenu } from './components/AccountMenu'
+import type { LearningHubTab } from './components/LearningHubPage'
+import { WelcomeGate } from './components/WelcomeGate'
+import { SignInNudgeBanner } from './components/SignInNudgeBanner'
+import { SyncSuccessToast } from './components/SyncSuccessToast'
+import { dismissWelcome, isWelcomeDismissed } from './lib/welcome-gate'
+import { markFirstSyncToastShown, shouldShowFirstSyncToast } from './lib/first-sync-toast'
+import {
+  dismissNudge,
+  markStudyNudgePending,
+  recordGuestStartIfNeeded,
+  resolveActiveNudge,
+  SIGN_IN_NUDGE_WORD_THRESHOLD,
+} from './lib/sign-in-nudge'
+import { buildConflictPreview } from './lib/sync/conflict-preview'
+import { SyncConflictDialog } from './components/SyncConflictDialog'
+import { MobileBottomNav, type MobileNavTab } from './components/MobileBottomNav'
+import { PwaInstallBanner } from './components/PwaInstallBanner'
+import { useAuth } from './auth/AuthProvider'
+import type { AppStateParts } from './lib/storage/types'
+import { notifyDataChanged, useCloudSync, type SyncStatus } from './lib/sync/use-cloud-sync'
 import { captureRowPositions, playListFlip } from './lib/list-flip'
+import { resolveWordMaturity, type WordMaturity } from './lib/word-maturity'
 import {
   DEFAULT_CONTEXT_WIDTH,
   DEFAULT_SIDEBAR_WIDTH,
@@ -102,19 +164,34 @@ import {
   savePanelLayout,
 } from './lib/panel-layout'
 import { usePanelResize } from './lib/use-panel-resize'
-import { buildMcqOptions, filterQuizableWords, shuffle, validateMinPool } from './lib/quiz-engine'
+import { isStandaloneDisplayMode, useMobileLayout } from './lib/use-mobile-layout'
+import { dismissPwaInstall, isPwaInstallDismissed } from './lib/pwa-install'
+import { buildMcqOptions, shuffle, validateMinPool } from './lib/quiz-engine'
 import { cardsMatch, generateMatchRound, isValidSelection, type MatchCard, type MatchRound } from './lib/match-engine'
 import { studyModeDefinitions, studyModeTitleKey } from './study-modes'
 import '@fontsource-variable/instrument-sans'
 import './styles.css'
 
 type ViewMode = 'list' | 'grid'
-type Page = 'library' | 'detail' | 'explorer' | 'inbox' | 'mistakes' | 'review' | 'study' | 'sessions' | 'translator' | 'settings' | 'import-export'
+type Page = 'library' | 'detail' | 'explorer' | 'learning' | 'study' | 'sessions' | 'translator' | 'settings' | 'import-export' | 'auth'
 type InboxTab = 'new' | 'later'
 type DateFilter = 'all' | '7' | '30' | 'older'
 type ContextTab = 'overview' | 'examples' | 'synonyms' | 'notes' | 'history'
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
+}
+
 const contextTabs: ContextTab[] = ['overview', 'examples', 'synonyms', 'notes', 'history']
+
+const ImportExportPage = lazy(() => import('./components/ImportExportPage').then((mod) => ({ default: mod.ImportExportPage })))
+const LearningHubPage = lazy(() => import('./components/LearningHubPage').then((mod) => ({ default: mod.LearningHubPage })))
+
+function PageFallback() {
+  const t = useI18n()
+  return <div className="page-fallback" aria-busy="true">{t('auth.loading')}</div>
+}
 
 const navSections = [
   {
@@ -122,9 +199,7 @@ const navSections = [
     items: [
       { label: 'Library', icon: '▣', count: 'library' },
       { label: 'Favorites', icon: '☆', count: 'favorites' },
-      { label: 'Inbox', icon: '□', count: 'inbox' },
-      { label: 'Review', icon: '◷', count: 'review' },
-      { label: 'Mistakes', icon: '⊘', count: 'mistakes' },
+      { label: 'Inbox', icon: '□', count: 'learning' },
     ],
   },
   {
@@ -154,8 +229,6 @@ const navAssetIcons: Record<string, string> = {
   Library: libraryIcon,
   Favorites: starFilledIcon,
   Inbox: inboxIcon,
-  Review: reviewIcon,
-  Mistakes: mistakesIcon,
   Explorer: explorerIcon,
   Translator: translatorIcon,
   Study: studyIcon,
@@ -183,16 +256,43 @@ function sourceLogoClass(source: string) {
   return 'source-site'
 }
 
+function buildExplorerPreviewWord(word: string): WordRecord {
+  const featured = findExplorerEntry(word)
+  const catalog = getCatalogEntry(word)
+  const meaning = featured?.meaning ?? catalog?.meaning ?? word
+
+  return normalizeWordIntelligence({
+    ...createWordRecord({
+      word,
+      meaning,
+      source: 'Explorer',
+      cefr: resolveCefrLevel(word, catalog?.cefrLevel as WordRecord['cefr'] | undefined) as WordRecord['cefr'] | undefined,
+    }),
+    id: `explorer-preview-${word.toLocaleLowerCase()}`,
+    ephemeral: true,
+    pronunciation: featured?.pronunciation ?? catalog?.phonetic ?? '',
+    partOfSpeech: featured?.partOfSpeech ?? 'word',
+    examples: featured?.examples ?? [],
+    synonyms: featured?.synonyms ?? [],
+  })
+}
+
 function App() {
   const [words, setWords] = useState<WordRecord[]>(loadLibrary)
   const [manualOrder, setManualOrder] = useState<string[]>(loadManualOrder)
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const isMobile = useMobileLayout()
+  const [pwaInstallPrompt, setPwaInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
+  const [pwaInstallVisible, setPwaInstallVisible] = useState(
+    () => !isPwaInstallDismissed() && !isStandaloneDisplayMode(),
+  )
   const [contextPanelOpen, setContextPanelOpen] = useState(true)
   const [panelLayout, setPanelLayout] = useState(loadPanelLayout)
   const panelLayoutRef = useRef(panelLayout)
   panelLayoutRef.current = panelLayout
   const [search, setSearch] = useState('')
-  const [libraryFilter, setLibraryFilter] = useState<'all' | 'favorites'>('all')
+  const [libraryFilter, setLibraryFilter] = useState<'all' | 'favorites' | 'archived'>('all')
+  const [cefrFilter, setCefrFilter] = useState('All')
   const [originFilter, setOriginFilter] = useState<'all' | 'extension'>('all')
   const [extensionLoading, setExtensionLoading] = useState(false)
   const [extensionError, setExtensionError] = useState('')
@@ -219,30 +319,126 @@ function App() {
   const [tagInput, setTagInput] = useState('')
   const [page, setPage] = useState<Page>('library')
   const [explorerQuery, setExplorerQuery] = useState('')
+  const [explorerPreviewWord, setExplorerPreviewWord] = useState<WordRecord | null>(null)
+  const [contextSource, setContextSource] = useState<'explorer' | 'library' | null>(() => (
+    loadLibrary()[0]?.id ? 'library' : null
+  ))
+  const [explorerMode, setExplorerMode] = useState<ExplorerMode>('browse')
+  const [explorerRandomSession, setExplorerRandomSession] = useState<ExplorerRandomSession>({
+    level: 'C1',
+    history: [],
+    historyIndex: -1,
+  })
   const [sessions, setSessions] = useState<StudySession[]>(loadSessions)
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null)
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null)
+  const [sessionStatusFilter, setSessionStatusFilter] = useState<SessionStatusFilter>('all')
   const [studyHubVisible, setStudyHubVisible] = useState(true)
   const [studyMode, setStudyMode] = useState<StudyMode>('Flashcards')
+  const [listeningKind, setListeningKind] = useState<ListeningKind>('word')
+  const [listeningDifficulty, setListeningDifficulty] = useState<ListeningDifficulty>('medium')
   const [studySize, setStudySize] = useState(10)
   const [studyPool, setStudyPool] = useState<PresetPool>('all')
   const [studyPoolTag, setStudyPoolTag] = useState('')
+  const [studyCefrLevels, setStudyCefrLevels] = useState<CefrLevel[]>([...CEFR_LEVELS])
+  const [studyStarting, setStudyStarting] = useState(false)
   const [studyStartError, setStudyStartError] = useState('')
   const [adaptiveScores, setAdaptiveScores] = useState<Record<string, AdaptiveWordScore>>(loadAdaptiveScores)
   const [reviewsPaused, setReviewsPaused] = useState(loadReviewsPaused)
   const [presets, setPresets] = useState<StudyPreset[]>(loadPresets)
   const [questionStartedAt, setQuestionStartedAt] = useState(Date.now)
-  const [inboxTab, setInboxTab] = useState<InboxTab>('new')
+  const [learningHubTab, setLearningHubTab] = useState<LearningHubTab>('new')
   const [selectedInboxIds, setSelectedInboxIds] = useState<string[]>([])
   const [selectedLibraryIds, setSelectedLibraryIds] = useState<string[]>([])
   const [settings, setSettings] = useState<UserSettings>(loadSettings)
+  const [learningGoals, setLearningGoals] = useState<LearningGoalsState>(() => loadLearningGoals(loadSettings().dailyGoalWords))
   const [settingsSection, setSettingsSection] = useState('General')
   const [translatorInput, setTranslatorInput] = useState('')
   const [translation, setTranslation] = useState('')
   const [translationLoading, setTranslationLoading] = useState(false)
   const [translationError, setTranslationError] = useState('')
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null)
-  const [restoreArchived, setRestoreArchived] = useState(false)
+  const [importOptions, setImportOptions] = useState<ImportOptions>({
+    restoreArchived: false,
+    mergeExisting: true,
+    importLearningData: true,
+    importSessionsPresets: true,
+    replaceSettings: false,
+  })
   const [importFeedback, setImportFeedback] = useState('')
+  const { user, loading: authLoading } = useAuth()
+  const [welcomeDismissed, setWelcomeDismissed] = useState(() => isWelcomeDismissed())
+  const [syncToastOpen, setSyncToastOpen] = useState(false)
+  const [nudgeRevision, setNudgeRevision] = useState(0)
+  const prevSessionStatusRef = useRef<string | null>(null)
+  const getAppState = useCallback((): AppStateParts => ({
+    words,
+    manualOrder,
+    settings,
+    adaptiveScores,
+    reviewsPaused,
+    sessions,
+    presets,
+    learningGoals,
+  }), [adaptiveScores, learningGoals, manualOrder, presets, reviewsPaused, sessions, settings, words])
+  const applyAppState = useCallback((state: AppStateParts) => {
+    setWords(state.words)
+    setManualOrder(state.manualOrder)
+    setSettings(state.settings)
+    setAdaptiveScores(state.adaptiveScores)
+    setReviewsPaused(state.reviewsPaused)
+    setSessions(state.sessions)
+    setPresets(state.presets)
+    setLearningGoals(state.learningGoals)
+  }, [])
+  const handleFirstSyncSuccess = useCallback(() => {
+    if (!shouldShowFirstSyncToast()) return
+    markFirstSyncToastShown()
+    setSyncToastOpen(true)
+  }, [])
+  const {
+    status: syncStatus,
+    pendingConflict,
+    syncNow,
+    resolveConflict,
+  } = useCloudSync({
+    getState: getAppState,
+    applyState: applyAppState,
+    enabled: Boolean(user),
+    onFirstSyncSuccess: handleFirstSyncSuccess,
+  })
+  const closeMobileDrawer = useCallback(() => {
+    if (isMobile) setSidebarOpen(false)
+  }, [isMobile])
+
+  useEffect(() => {
+    if (!isMobile) return
+    setSidebarOpen(false)
+    setViewMode('grid')
+  }, [isMobile])
+
+  useEffect(() => {
+    const onBeforeInstall = (event: Event) => {
+      event.preventDefault()
+      setPwaInstallPrompt(event as BeforeInstallPromptEvent)
+    }
+    window.addEventListener('beforeinstallprompt', onBeforeInstall)
+    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall)
+  }, [])
+
+  const handlePwaInstall = useCallback(async () => {
+    if (!pwaInstallPrompt) return
+    await pwaInstallPrompt.prompt()
+    await pwaInstallPrompt.userChoice
+    setPwaInstallPrompt(null)
+    setPwaInstallVisible(false)
+  }, [pwaInstallPrompt])
+
+  const handleDismissPwaInstall = useCallback(() => {
+    dismissPwaInstall()
+    setPwaInstallVisible(false)
+    setPwaInstallPrompt(null)
+  }, [])
   const t = useMemo(() => createTranslator(settings.siteLanguage), [settings.siteLanguage])
   const getPersistedLayout = useCallback(() => panelLayoutRef.current, [])
   const sidebarResize = usePanelResize({
@@ -324,11 +520,14 @@ function App() {
   }, [words])
 
   useEffect(() => {
-    void loadWordCatalogEntries()
-      .then(() => {
-        setCatalogVersion((version) => version + 1)
-        return ensureExplorerFeed({ targetLanguage: settings.targetLanguage })
-      })
+    void loadCatalogIndex()
+      .then(() => setCatalogVersion((version) => version + 1))
+      .catch(() => {})
+    void loadListeningCatalog()
+      .then(() => setCatalogVersion((version) => version + 1))
+      .catch(() => {})
+    void ensureExplorerFeed({ targetLanguage: settings.targetLanguage })
+      .then(() => setCatalogVersion((version) => version + 1))
       .catch(() => {})
   }, [settings.targetLanguage])
 
@@ -339,6 +538,18 @@ function App() {
   useEffect(() => {
     saveSessions(sessions)
   }, [sessions])
+
+  useEffect(() => {
+    if (page !== 'sessions') {
+      setSelectedSessionId(null)
+      return
+    }
+
+    setSelectedSessionId((current) => {
+      if (current && sessions.some((session) => session.id === current)) return current
+      return pickDefaultSessionId(sessions)
+    })
+  }, [page, sessions])
 
   useEffect(() => {
     saveAdaptiveScores(adaptiveScores)
@@ -372,9 +583,24 @@ function App() {
     }
   }, [settings])
 
+  useEffect(() => {
+    if (!user) return
+    notifyDataChanged()
+  }, [user, words, manualOrder, settings, adaptiveScores, reviewsPaused, sessions, presets, learningGoals])
+
   const activeWords = useMemo(
-    () => words.filter((word) => !word.archived),
+    () => words.filter((word) => !word.archived && !word.ephemeral),
     [words],
+  )
+
+  const archivedWords = useMemo(
+    () => words.filter((word) => word.archived && !word.ephemeral),
+    [words],
+  )
+
+  const orderedArchivedWords = useMemo(
+    () => applyManualOrder(archivedWords, manualOrder),
+    [archivedWords, manualOrder],
   )
 
   const orderedActiveWords = useMemo(
@@ -382,12 +608,11 @@ function App() {
     [activeWords, manualOrder],
   )
 
-  const libraryWords = useMemo(
-    () => libraryFilter === 'favorites'
-      ? orderedActiveWords.filter((word) => word.favorite)
-      : orderedActiveWords,
-    [libraryFilter, orderedActiveWords],
-  )
+  const libraryWords = useMemo(() => {
+    if (libraryFilter === 'archived') return orderedArchivedWords
+    if (libraryFilter === 'favorites') return orderedActiveWords.filter((word) => word.favorite)
+    return orderedActiveWords
+  }, [libraryFilter, orderedActiveWords, orderedArchivedWords])
 
   const visibleWords = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -411,12 +636,14 @@ function App() {
       const matchesLearning = learningFilter === 'All' || (word.inboxStatus ?? 'dismissed') === learningFilter
       const matchesDate = matchesDateFilter(word.addedAt, dateFilter)
       const matchesOrigin = originFilter === 'all' || word.origin === 'extension'
+      const wordCefr = resolveCefrLevel(word.word, word.cefr)
+      const matchesCefr = cefrFilter === 'All' || wordCefr === cefrFilter
 
-      return matchesSearch && matchesSource && matchesTag && matchesLearning && matchesDate && matchesOrigin
+      return matchesSearch && matchesSource && matchesTag && matchesLearning && matchesDate && matchesOrigin && matchesCefr
     })
 
     return filteredWords
-  }, [dateFilter, libraryWords, learningFilter, originFilter, search, sourceFilter, tagFilter])
+  }, [cefrFilter, dateFilter, libraryWords, learningFilter, originFilter, search, sourceFilter, tagFilter])
 
   const beginListReorder = useCallback((flashIds: string[]) => {
     if (wordListRef.current) {
@@ -449,9 +676,29 @@ function App() {
     if (page !== 'library') setSelectedLibraryIds([])
   }, [page])
 
-  const selectedWord = libraryWords.find((word) => word.id === selectedId) ?? visibleWords[0]
+  const selectedWord = selectedId
+    ? orderedActiveWords.find((word) => word.id === selectedId) ?? words.find((word) => word.id === selectedId && !word.archived && !word.ephemeral) ?? null
+    : null
   const selectedScore = selectedWord ? adaptiveScores[selectedWord.id] : undefined
   const selectedSessions = selectedWord ? sessions.filter((session) => session.wordIds.includes(selectedWord.id)) : []
+  const explorerLibraryWord = useMemo(() => {
+    const normalized = explorerQuery.trim().toLocaleLowerCase()
+    if (!normalized) return undefined
+    return words.find((word) => !word.ephemeral && word.word.toLocaleLowerCase() === normalized)
+  }, [explorerQuery, words])
+  const explorerContextWord = explorerLibraryWord ?? explorerPreviewWord ?? undefined
+  const contextWord = page === 'sessions'
+    ? undefined
+    : contextSource === 'explorer'
+      ? explorerContextWord
+      : contextSource === 'library'
+        ? (selectedWord ?? undefined)
+        : undefined
+  const contextIsPreview = Boolean(contextWord?.ephemeral)
+  const contextWordScore = contextWord && !contextIsPreview ? adaptiveScores[contextWord.id] : undefined
+  const contextWordSessions = contextWord && !contextIsPreview
+    ? sessions.filter((session) => session.wordIds.includes(contextWord.id))
+    : []
 
   const updateTabIndicator = useCallback(() => {
     const tabsEl = tabsRef.current
@@ -476,8 +723,8 @@ function App() {
     selectedId,
     contextPanelOpen,
     settings.siteLanguage,
-    selectedWord?.examples.length,
-    selectedWord?.synonyms.length,
+    contextWord?.examples.length,
+    contextWord?.synonyms.length,
   ])
 
   useEffect(() => {
@@ -525,45 +772,78 @@ function App() {
     { value: 'older', label: t('filter.older30') },
   ], [t])
 
-  const visibleInboxWords = useMemo(() => {
+  const libraryCefrOptions = useMemo<FilterMenuOption[]>(() => [
+    { value: 'All', label: t('filter.allLevels') },
+    ...CEFR_LEVELS.map((level) => ({ value: level, label: level })),
+  ], [t])
+
+  const visibleTriageWords = useMemo(() => {
+    if (learningHubTab !== 'new' && learningHubTab !== 'later') return []
     const query = search.trim().toLowerCase()
     return orderedActiveWords.filter((word) => {
       const status = word.inboxStatus ?? 'dismissed'
-      return status === inboxTab &&
+      return status === learningHubTab &&
         (!query || word.word.toLowerCase().includes(query) || word.meaning.toLowerCase().includes(query))
     })
-  }, [inboxTab, orderedActiveWords, search])
+  }, [learningHubTab, orderedActiveWords, search])
 
-  const searchSuggestions = useMemo(() => {
-    const query = search.trim().toLowerCase()
-    if (!query) return []
+  useEffect(() => {
+    const hashMatch = window.location.hash.match(/^#(?:learning|inbox)\/(new|later|due|weak|queue)$/)
+    if (!hashMatch) return
+    setPage('learning')
+    setLearningHubTab(hashMatch[1] as LearningHubTab)
+  }, [])
 
-    const matchesWord = (word: WordRecord) =>
-      word.word.toLowerCase().includes(query) ||
-      word.meaning.toLowerCase().includes(query)
+  const openAuthPage = useCallback(() => {
+    setPage('auth')
+    if (window.location.hash !== '#/login') {
+      window.location.hash = '#/login'
+    }
+  }, [])
 
-    if (page === 'library') {
-      return libraryWords
-        .filter(matchesWord)
-        .slice(0, 6)
-        .map((word) => ({ id: word.id, label: word.word, hint: word.meaning }))
+  const closeAuthPage = useCallback(() => {
+    dismissWelcome()
+    setWelcomeDismissed(true)
+    setPage('library')
+    if (window.location.hash === '#/login') {
+      history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
+    }
+  }, [])
+
+  const continueAsGuest = useCallback(() => {
+    dismissWelcome()
+    setWelcomeDismissed(true)
+    setPage('library')
+  }, [])
+
+  const openAccountSettings = useCallback(() => {
+    setSettingsSection('Data & Storage')
+    setPage('settings')
+  }, [])
+
+  useEffect(() => {
+    const syncAuthFromHash = () => {
+      if (window.location.hash === '#/login') {
+        setPage('auth')
+      }
     }
 
-    if (page === 'inbox') {
-      return orderedActiveWords
-        .filter((word) => (word.inboxStatus ?? 'dismissed') === inboxTab)
-        .filter(matchesWord)
-        .slice(0, 6)
-        .map((word) => ({ id: word.id, label: word.word, hint: word.meaning }))
-    }
-
-    return []
-  }, [search, page, libraryWords, orderedActiveWords, inboxTab])
+    syncAuthFromHash()
+    window.addEventListener('hashchange', syncAuthFromHash)
+    return () => window.removeEventListener('hashchange', syncAuthFromHash)
+  }, [])
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
       if (page === 'settings' || page === 'import-export') return
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        searchInputRef.current?.focus()
+        return
+      }
+      if (page === 'library' && event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        const target = event.target
+        if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return
         event.preventDefault()
         searchInputRef.current?.focus()
       }
@@ -575,6 +855,20 @@ function App() {
 
   const currentSession = sessions.find((session) => session.id === currentSessionId)
   const isStudyRuntime = page === 'study' && !studyHubVisible && currentSession?.status === 'in-progress'
+
+  useEffect(() => {
+    if (authLoading || user) return
+    recordGuestStartIfNeeded()
+  }, [authLoading, user])
+
+  useEffect(() => {
+    const status = currentSession?.status ?? null
+    if (!user && status === 'completed' && prevSessionStatusRef.current !== 'completed') {
+      markStudyNudgePending()
+      setNudgeRevision((value) => value + 1)
+    }
+    prevSessionStatusRef.current = status
+  }, [currentSession?.status, user])
   const currentSessionWords = currentSession
     ? currentSession.wordIds.map((id) => words.find((word) => word.id === id)).filter((word): word is WordRecord => Boolean(word))
     : []
@@ -587,23 +881,30 @@ function App() {
     (word: WordRecord) => displayedMeaning(word, settings.targetLanguage),
     [settings.targetLanguage],
   )
-  const resolveStudyPoolWords = useCallback((pool: PresetPool, poolTag: string) => {
-    let poolWords = orderedActiveWords
-    if (pool === 'queued') poolWords = queuedWords
-    else if (pool === 'mistakes') poolWords = mistakeWords
-    else if (pool === 'favorites') poolWords = orderedActiveWords.filter((word) => word.favorite)
-    else if (pool === 'tag') poolWords = poolTag ? orderedActiveWords.filter((word) => (word.tags ?? []).includes(poolTag)) : []
-
-    return filterQuizableWords(poolWords, studyMeaningOf, (word) => word.word)
-  }, [mistakeWords, orderedActiveWords, queuedWords, studyMeaningOf])
+  const resolveStudyPoolWords = useCallback((
+    pool: PresetPool,
+    poolTag: string,
+    cefrLevels: CefrLevel[] = studyCefrLevels,
+  ) => {
+    const cefrFilter = normalizeCefrLevels(cefrLevels)
+    const base = resolvePoolWords(pool, poolTag, orderedActiveWords, queuedWords, mistakeWords)
+    return filterStudyPoolWords(base, cefrFilter, studyMeaningOf)
+  }, [mistakeWords, orderedActiveWords, queuedWords, studyCefrLevels, studyMeaningOf])
   const studyPoolWords = useMemo(
-    () => resolveStudyPoolWords(studyPool, studyPoolTag),
+    () => (studyPool === 'catalog' ? [] : resolveStudyPoolWords(studyPool, studyPoolTag)),
     [resolveStudyPoolWords, studyPool, studyPoolTag],
   )
   const activeStudySourceWords = useMemo(() => {
-    if (!currentSession) return studyPoolWords
-    return resolveStudyPoolWords(currentSession.pool ?? studyPool, currentSession.poolTag ?? studyPoolTag)
-  }, [currentSession, resolveStudyPoolWords, studyPool, studyPoolTag, studyPoolWords])
+    if (currentSession) {
+      if (currentSession.pool === 'catalog') return currentSessionWords
+      return resolveStudyPoolWords(
+        currentSession.pool ?? studyPool,
+        currentSession.poolTag ?? studyPoolTag,
+        currentSession.cefrLevels ?? studyCefrLevels,
+      )
+    }
+    return studyPoolWords
+  }, [currentSession, currentSessionWords, resolveStudyPoolWords, studyCefrLevels, studyPool, studyPoolTag, studyPoolWords])
   const dueWords = orderedActiveWords.filter((word) => {
     const nextReviewAt = adaptiveScores[word.id]?.nextReviewAt
     return !reviewsPaused && Boolean(nextReviewAt && Date.parse(nextReviewAt) <= Date.now())
@@ -615,15 +916,70 @@ function App() {
       return count + Object.values(score.exerciseScores).filter((exerciseScore) => exerciseScore < 80).length
     }, 0)
   ), [orderedActiveWords, adaptiveScores])
+  const learningNavBadge = dueWords.length || inboxNewCount || weaknessCount
+  const visibleQueueWords = useMemo(() => {
+    const query = search.trim().toLowerCase()
+    return queuedWords.filter((word) => (
+      !query || word.word.toLowerCase().includes(query) || word.meaning.toLowerCase().includes(query)
+    ))
+  }, [queuedWords, search])
+  const visibleDueWordsFiltered = useMemo(() => {
+    const query = search.trim().toLowerCase()
+    return dueWords.filter((word) => (
+      !query || word.word.toLowerCase().includes(query) || word.meaning.toLowerCase().includes(query)
+    ))
+  }, [dueWords, search])
+  const searchSuggestions = useMemo(() => {
+    const query = search.trim().toLowerCase()
+    if (!query) return []
+
+    const matchesWord = (word: WordRecord) =>
+      word.word.toLowerCase().includes(query) ||
+      word.meaning.toLowerCase().includes(query)
+
+    if (page === 'library') {
+      return libraryWords
+        .filter(matchesWord)
+        .slice(0, 6)
+        .map((word) => ({ id: word.id, label: word.word, hint: displayedMeaning(word, settings.targetLanguage) }))
+    }
+
+    if (page === 'learning') {
+      if (learningHubTab === 'new' || learningHubTab === 'later') {
+        return orderedActiveWords
+          .filter((word) => (word.inboxStatus ?? 'dismissed') === learningHubTab)
+          .filter(matchesWord)
+          .slice(0, 6)
+          .map((word) => ({ id: word.id, label: word.word, hint: displayedMeaning(word, settings.targetLanguage) }))
+      }
+
+      if (learningHubTab === 'queue') {
+        return queuedWords
+          .filter(matchesWord)
+          .slice(0, 6)
+          .map((word) => ({ id: word.id, label: word.word, hint: displayedMeaning(word, settings.targetLanguage) }))
+      }
+
+      if (learningHubTab === 'due') {
+        return dueWords
+          .filter(matchesWord)
+          .slice(0, 6)
+          .map((word) => ({ id: word.id, label: word.word, hint: displayedMeaning(word, settings.targetLanguage) }))
+      }
+    }
+
+    return []
+  }, [search, page, libraryWords, orderedActiveWords, learningHubTab, queuedWords, dueWords, settings.targetLanguage])
   const translatedWord = activeWords.find((word) => word.word.toLocaleLowerCase() === translatorInput.trim().toLocaleLowerCase())
-  const explorerEntry = findExplorerEntry(explorerQuery)
-  const explorerSavedWord = words.find((word) => word.word.toLocaleLowerCase() === explorerQuery.trim().toLocaleLowerCase())
 
   useEffect(() => {
-    if (!selectedWord) {
-      setSelectedId(visibleWords[0]?.id ?? null)
+    if (!selectedId) return
+    const stillAvailable = words.some((word) => word.id === selectedId && !word.archived && !word.ephemeral)
+    if (!stillAvailable) {
+      setSelectedId(null)
+      setContextSource((current) => (current === 'library' ? null : current))
     }
-  }, [selectedWord, visibleWords])
+  }, [selectedId, words])
 
   useEffect(() => {
     setIsEditingNote(false)
@@ -632,6 +988,126 @@ function App() {
     setContextTab('overview')
     setTagInput('')
   }, [selectedId])
+
+  useEffect(() => {
+    if (page !== 'explorer') return
+    setIsEditingNote(false)
+    setPreviewedSynonym(null)
+    setTabDirection(-1)
+    setContextTab('overview')
+    setTagInput('')
+  }, [page, explorerQuery, explorerLibraryWord?.id, explorerPreviewWord?.id])
+
+  useEffect(() => {
+    if (page !== 'explorer') return
+
+    const normalized = explorerQuery.trim()
+    if (!normalized) {
+      if (explorerMode === 'random') {
+        const current = explorerRandomSession.history[explorerRandomSession.historyIndex]
+        if (current) {
+          const wordKey = current.catalogEntry.word
+          const libraryWord = words.find((word) => !word.ephemeral && word.word.toLocaleLowerCase() === wordKey.toLocaleLowerCase())
+          if (libraryWord) {
+            setExplorerPreviewWord(null)
+            setSelectedId(libraryWord.id)
+            setContextSource('explorer')
+            setContextPanelOpen(true)
+            return
+          }
+          setExplorerPreviewWord((prev) => (
+            prev?.word.toLocaleLowerCase() === wordKey.toLocaleLowerCase()
+              ? prev
+              : buildExplorerPreviewWord(wordKey)
+          ))
+          setContextSource('explorer')
+          setContextPanelOpen(true)
+          return
+        }
+      }
+      setExplorerPreviewWord(null)
+      setContextSource((current) => (current === 'explorer' ? null : current))
+      return
+    }
+
+    const libraryWord = words.find((word) => !word.ephemeral && word.word.toLocaleLowerCase() === normalized.toLocaleLowerCase())
+    if (libraryWord) {
+      setExplorerPreviewWord(null)
+      setSelectedId(libraryWord.id)
+      setContextSource('explorer')
+      setContextPanelOpen(true)
+      return
+    }
+
+    setExplorerPreviewWord((current) => (
+      current?.word.toLocaleLowerCase() === normalized.toLocaleLowerCase()
+        ? current
+        : buildExplorerPreviewWord(normalized)
+    ))
+    setContextSource('explorer')
+    setContextPanelOpen(true)
+  }, [page, explorerQuery, words, explorerMode, explorerRandomSession.history, explorerRandomSession.historyIndex])
+
+  useEffect(() => {
+    if (!explorerPreviewWord || !needsDictionaryEnrichment(explorerPreviewWord)) return
+
+    const wordKey = explorerPreviewWord.word
+    const wordId = explorerPreviewWord.id
+    const controller = new AbortController()
+
+    void fetchWordIntelligence(wordKey, controller.signal).then((intel) => {
+      setExplorerPreviewWord((current) => {
+        if (!current || current.id !== wordId) return current
+        return {
+          ...current,
+          intelligenceFetched: true,
+          examples: current.examples.length ? current.examples : intel?.examples ?? [],
+          synonyms: current.synonyms.length ? current.synonyms : intel?.synonyms ?? [],
+          pronunciation: current.pronunciation || intel?.pronunciation || '',
+          partOfSpeech: current.partOfSpeech === 'word' && intel?.partOfSpeech ? intel.partOfSpeech : current.partOfSpeech,
+          otherMeanings: current.otherMeanings?.length ? current.otherMeanings : intel?.otherMeanings ?? current.otherMeanings,
+          detailedMeaning: current.detailedMeaning?.trim() ? current.detailedMeaning : intel?.detailedMeaning ?? current.detailedMeaning,
+          meaning: current.meaning === wordKey && intel?.detailedMeaning ? intel.detailedMeaning : current.meaning,
+        }
+      })
+    }).catch(() => {
+      if (controller.signal.aborted) return
+      setExplorerPreviewWord((current) => (
+        current?.id === wordId ? { ...current, intelligenceFetched: true } : current
+      ))
+    })
+
+    return () => controller.abort()
+  }, [explorerPreviewWord?.id, explorerPreviewWord?.intelligenceFetched])
+
+  useEffect(() => {
+    if (!explorerPreviewWord) return
+    if (settings.targetLanguage === 'English') return
+    if (explorerPreviewWord.meaningTranslations?.[settings.targetLanguage]) return
+
+    const wordKey = explorerPreviewWord.word
+    const wordId = explorerPreviewWord.id
+    const sourceMeaning = explorerPreviewWord.detailedMeaning?.trim()
+      || explorerPreviewWord.meaning
+      || wordKey
+    const controller = new AbortController()
+
+    void translateText({
+      text: sourceMeaning,
+      sourceLanguage: 'English',
+      targetLanguage: settings.targetLanguage,
+      signal: controller.signal,
+    }).then((translated) => {
+      setExplorerPreviewWord((current) => {
+        if (!current || current.id !== wordId) return current
+        return withLocalizedMeaning(current, settings.targetLanguage, translated)
+      })
+    }).catch(() => {
+      if (controller.signal.aborted) return
+    })
+
+    return () => controller.abort()
+  }, [explorerPreviewWord?.id, explorerPreviewWord?.meaningTranslations, settings.targetLanguage])
 
   useEffect(() => {
     const word = wordsRef.current.find((candidate) => candidate.id === selectedId)
@@ -707,27 +1183,23 @@ function App() {
   }, [settings.sourceLanguage, settings.targetLanguage, t, translatorInput])
 
   const meaningScopeKey = [
-    selectedWord?.id,
-    ...visibleWords.map((word) => word.id),
-    ...currentSessionWords.map((word) => word.id),
-    ...dueWords.map((word) => word.id),
-  ].filter(Boolean).filter((id, index, ids) => ids.indexOf(id) === index).join('|')
-
-  const meaningPayloadKey = meaningScopeKey.split('|').filter(Boolean).map((id) => {
-    const word = words.find((candidate) => candidate.id === id)
-    if (!word) return id
-    return `${id}:${word.detailedMeaning ?? ''}:${(word.otherMeanings ?? []).join('|')}`
-  }).join('||')
+    ...new Set([
+      selectedWord?.id,
+      ...visibleWords.map((word) => word.id),
+      ...currentSessionWords.map((word) => word.id),
+      ...dueWords.map((word) => word.id),
+    ].filter(Boolean)),
+  ].sort().join('|')
 
   useEffect(() => {
     const targetLanguage = settings.targetLanguage
     const ids = meaningScopeKey ? meaningScopeKey.split('|') : []
-    if (!ids.length) return
-    const controller = new AbortController()
+    if (!ids.length || targetLanguage === 'English') return
+    let cancelled = false
 
     void (async () => {
       for (const id of ids) {
-        if (controller.signal.aborted) return
+        if (cancelled) return
         const word = wordsRef.current.find((candidate) => candidate.id === id)
         if (!word) continue
         const sourceLanguage = 'English'
@@ -742,11 +1214,13 @@ function App() {
               text: word.word,
               sourceLanguage,
               targetLanguage,
-              signal: controller.signal,
             })
-            if (controller.signal.aborted) return
+            if (cancelled) return
+            const formatted = formatMeaningText(translated, targetLanguage)
             setWords((currentWords) => currentWords.map((current) => (
-              current.id === word.id ? { ...current, translation: translated } : current
+              current.id === word.id
+                ? withLocalizedMeaning({ ...current, translation: formatted }, targetLanguage, formatted)
+                : current
             )))
           }
 
@@ -756,12 +1230,11 @@ function App() {
               text: latest.detailedMeaning,
               sourceLanguage,
               targetLanguage,
-              signal: controller.signal,
             })
-            if (controller.signal.aborted) return
+            if (cancelled) return
             setWords((currentWords) => currentWords.map((current) => (
               current.id === word.id
-                ? { ...current, detailedMeaningTranslations: { ...current.detailedMeaningTranslations, [targetLanguage]: translated } }
+                ? { ...current, detailedMeaningTranslations: { ...current.detailedMeaningTranslations, [targetLanguage]: formatMeaningText(translated, targetLanguage) } }
                 : current
             )))
           }
@@ -771,31 +1244,88 @@ function App() {
             const sourceMeanings = withDetails.otherMeanings?.filter(Boolean) ?? []
             const translatedMeanings: string[] = []
             for (const meaning of sourceMeanings) {
-              translatedMeanings.push(await translateText({
+              translatedMeanings.push(formatMeaningText(await translateText({
                 text: meaning,
                 sourceLanguage,
                 targetLanguage,
-                signal: controller.signal,
-              }))
+              }), targetLanguage))
             }
-            if (controller.signal.aborted) return
+            if (cancelled) return
             setWords((currentWords) => currentWords.map((current) => (
               current.id === word.id
                 ? { ...current, otherMeaningTranslations: { ...current.otherMeaningTranslations, [targetLanguage]: translatedMeanings } }
                 : current
             )))
           }
-        } catch {
-          if (controller.signal.aborted) return
+        } catch (error) {
+          if (cancelled) return
+          if (import.meta.env.DEV) {
+            console.warn('[WordListener] meaning translation failed', word.word, error)
+          }
         }
       }
     })()
 
-    return () => controller.abort()
-  }, [meaningPayloadKey, meaningScopeKey, settings.targetLanguage])
+    return () => {
+      cancelled = true
+    }
+  }, [meaningScopeKey, settings.targetLanguage])
 
   function selectWord(id: string) {
+    if (selectedId === id) {
+      setSelectedId(null)
+      setContextSource(null)
+      return
+    }
     setSelectedId(id)
+    setContextSource('library')
+    setContextPanelOpen(true)
+  }
+
+  function previewExplorerContextWord(word: string) {
+    const normalized = word.trim()
+    if (!normalized) return
+
+    const libraryWord = words.find((candidate) => (
+      !candidate.ephemeral
+      && !candidate.archived
+      && candidate.word.toLocaleLowerCase() === normalized.toLocaleLowerCase()
+    ))
+    if (libraryWord) {
+      setExplorerPreviewWord(null)
+      setSelectedId(libraryWord.id)
+    } else {
+      setExplorerPreviewWord(buildExplorerPreviewWord(normalized))
+    }
+    setContextSource('explorer')
+    setContextPanelOpen(true)
+  }
+
+  function selectExplorerWord(word: string) {
+    const normalized = word.trim()
+    if (!normalized) return
+
+    if (explorerQuery.trim().toLocaleLowerCase() === normalized.toLocaleLowerCase()) {
+      setExplorerQuery('')
+      setExplorerPreviewWord(null)
+      setContextSource(null)
+      const libraryWord = words.find((candidate) => (
+        !candidate.ephemeral
+        && !candidate.archived
+        && candidate.word.toLocaleLowerCase() === normalized.toLocaleLowerCase()
+      ))
+      if (libraryWord?.id === selectedId) {
+        setSelectedId(null)
+      }
+      return
+    }
+
+    setExplorerQuery(normalized)
+    setContextSource('explorer')
+  }
+
+  function selectSession(id: string) {
+    setSelectedSessionId((current) => (current === id ? null : id))
     setContextPanelOpen(true)
   }
 
@@ -847,8 +1377,16 @@ function App() {
     const ids = selectedLibraryIds
     updateWordsByIds(ids, { archived: true })
     if (selectedId && ids.includes(selectedId)) {
-      setSelectedId(visibleWords.find((word) => word.id !== selectedId && !ids.includes(word.id))?.id ?? null)
+      const nextId = visibleWords.find((word) => word.id !== selectedId && !ids.includes(word.id))?.id ?? null
+      setSelectedId(nextId)
+      setContextSource(nextId ? 'library' : null)
     }
+    setSelectedLibraryIds([])
+  }
+
+  function bulkRestoreLibrary() {
+    if (!selectedLibraryIds.length) return
+    updateWordsByIds(selectedLibraryIds, { archived: false })
     setSelectedLibraryIds([])
   }
 
@@ -868,6 +1406,7 @@ function App() {
     setWords((currentWords) => [newWord, ...currentWords])
     setManualOrder((currentOrder) => [newWord.id, ...currentOrder])
     setSelectedId(newWord.id)
+    setContextSource('library')
   }
 
   async function handleAddWord(event: FormEvent<HTMLFormElement>) {
@@ -880,6 +1419,7 @@ function App() {
     const existingWord = words.find((candidate) => candidate.word.toLocaleLowerCase() === word.toLocaleLowerCase())
     if (existingWord) {
       setSelectedId(existingWord.id)
+      setContextSource('library')
       setIsAddFormOpen(false)
       return
     }
@@ -908,21 +1448,33 @@ function App() {
       source: String(formData.get('source') ?? ''),
       cefr: resolveCefrLevel(word) as WordRecord['cefr'] | undefined,
     }), settings.targetLanguage, meaning)
-    newWord.translation = meaning
+    newWord.translation = formatMeaningText(meaning, settings.targetLanguage)
 
     setWords((currentWords) => [newWord, ...currentWords])
     setManualOrder((currentOrder) => [newWord.id, ...currentOrder])
     setSelectedId(newWord.id)
+    setContextSource('library')
     setIsAddFormOpen(false)
     setIsAddingWord(false)
   }
 
   function updateSettings(update: Partial<UserSettings>) {
-    setSettings((currentSettings) => ({ ...currentSettings, ...update }))
+    setSettings((currentSettings) => {
+      const next = { ...currentSettings, ...update }
+      if (update.dailyGoalWords) {
+        const synced = syncDailyGoal(learningGoals, update.dailyGoalWords)
+        setLearningGoals(synced)
+        saveLearningGoals(synced)
+      }
+      return next
+    })
   }
 
   function handleResetSettings() {
     setSettings(resetSettings())
+    const resetGoals = loadLearningGoals(defaultSettings.dailyGoalWords)
+    setLearningGoals(resetGoals)
+    saveLearningGoals(resetGoals)
   }
 
   async function syncExtensionWords() {
@@ -958,15 +1510,16 @@ function App() {
     const selectedIsAffected = selectedId !== null && ids.includes(selectedId)
     let nextId = selectedId
     if (selectedIsAffected) {
-      const index = visibleInboxWords.findIndex((word) => word.id === selectedId)
-      nextId = visibleInboxWords.find((word, wordIndex) => wordIndex > index && !ids.includes(word.id))?.id
-        ?? [...visibleInboxWords.slice(0, Math.max(index, 0))].reverse().find((word) => !ids.includes(word.id))?.id
+      const index = visibleTriageWords.findIndex((word) => word.id === selectedId)
+      nextId = visibleTriageWords.find((word, wordIndex) => wordIndex > index && !ids.includes(word.id))?.id
+        ?? [...visibleTriageWords.slice(0, Math.max(index, 0))].reverse().find((word) => !ids.includes(word.id))?.id
         ?? null
     }
 
     updateInboxStatus(ids, status)
     if (selectedIsAffected) {
       setSelectedId(nextId)
+      setContextSource(nextId ? 'library' : null)
       if (nextId) setContextPanelOpen(true)
     }
   }
@@ -979,17 +1532,27 @@ function App() {
 
   function toggleAllInboxSelection() {
     setSelectedInboxIds((currentIds) =>
-      currentIds.length === visibleInboxWords.length ? [] : visibleInboxWords.map((word) => word.id),
+      currentIds.length === visibleTriageWords.length ? [] : visibleTriageWords.map((word) => word.id),
     )
   }
 
-  function beginStudySession(
+  function studySessionTitle(pool: PresetPool) {
+    if (pool === 'queued') return t('sessionTitle.queue')
+    if (pool === 'mistakes') return t('sessionTitle.mistakes')
+    if (pool === 'catalog') return t('sessionTitle.catalog')
+    return t('sessionTitle.library')
+  }
+
+  async function beginStudySession(
     mode = studyMode,
     size = studySize,
     pool = studyPool,
     title?: string,
     wordOverride?: string[],
     poolTag = studyPoolTag,
+    cefrLevelsOverride?: CefrLevel[],
+    isDailyReview = false,
+    startListeningKind: ListeningKind = 'word',
   ) {
     const activeSessions = sessions.filter((session) => session.status === 'in-progress')
     if (activeSessions.length >= MAX_ACTIVE_SESSIONS) {
@@ -999,9 +1562,37 @@ function App() {
       return
     }
 
-    const quizablePool = resolveStudyPoolWords(pool, poolTag)
-    if (!wordOverride && !validateMinPool(quizablePool.length)) {
-      setStudyStartError(t('study.noPool', { pool: t(`pool.${pool}` as MessageKey) }))
+    const selectedCefr = cefrLevelsOverride ?? studyCefrLevels
+    const storedCefr = normalizeCefrLevels(selectedCefr) ?? undefined
+    const paragraphListening = mode === 'Listening' && startListeningKind === 'paragraph' && !isDailyReview && !wordOverride
+
+    if (paragraphListening) {
+      const excludeIds = sessions
+        .map((session) => session.passageId)
+        .filter((id): id is string => Boolean(id))
+      const passageLevel = difficultyToCefr(listeningDifficulty)
+      const passage = pickPassage([passageLevel], excludeIds)
+      if (!passage) {
+        setStudyStartError(t('study.noPassage'))
+        setPage('study')
+        setStudyHubVisible(true)
+        return
+      }
+      const questionIds = passage.questions.map((question) => passageQuestionId(passage.id, question.id))
+      const session = createStudySession(
+        questionIds,
+        passage.title,
+        mode,
+        pool,
+        undefined,
+        [passageLevel],
+        false,
+        { listeningKind: 'paragraph', passageId: passage.id, questionIds },
+      )
+      setStudyStartError('')
+      setSessions((currentSessions) => [session, ...currentSessions])
+      setCurrentSessionId(session.id)
+      setStudyHubVisible(false)
       setPage('study')
       return
     }
@@ -1012,30 +1603,77 @@ function App() {
       return
     }
 
+    if (pool === 'catalog' && !wordOverride && !selectedCefr.length) {
+      setStudyStartError(t('study.noCefr'))
+      setPage('study')
+      setStudyHubVisible(true)
+      return
+    }
+
+    let quizablePool: WordRecord[]
+
+    if (pool === 'catalog' && !wordOverride) {
+      setStudyStarting(true)
+      setStudyStartError('')
+      try {
+        quizablePool = await prepareCatalogStudyPool(
+          selectedCefr,
+          size,
+          wordsRef.current,
+          settings.targetLanguage,
+          studyMeaningOf,
+        )
+        const ephemeral = quizablePool.filter((word) => word.ephemeral)
+        if (ephemeral.length) {
+          setWords((currentWords) => [...ephemeral, ...currentWords])
+        }
+      } catch {
+        setStudyStartError(t('study.noCatalog'))
+        setPage('study')
+        setStudyHubVisible(true)
+        return
+      } finally {
+        setStudyStarting(false)
+      }
+    } else {
+      quizablePool = resolveStudyPoolWords(pool, poolTag, selectedCefr)
+    }
+
+    if (!wordOverride && !validateMinPool(quizablePool.length)) {
+      setStudyStartError(pool === 'catalog' ? t('study.noCatalog') : t('study.noPool', { pool: t(`pool.${pool}` as MessageKey) }))
+      setPage('study')
+      setStudyHubVisible(true)
+      return
+    }
+
     let sessionSize = size
     if (mode === 'Match Game' && !wordOverride) {
       const maxRounds = Math.floor(quizablePool.length / 4) * 4
       sessionSize = Math.max(4, Math.min(Math.floor(size / 4) * 4, maxRounds))
       if (sessionSize < 4) {
-        setStudyStartError(t('study.noPool', { pool: t(`pool.${pool}` as MessageKey) }))
+        setStudyStartError(pool === 'catalog' ? t('study.noCatalog') : t('study.noPool', { pool: t(`pool.${pool}` as MessageKey) }))
         setPage('study')
+        setStudyHubVisible(true)
         return
       }
     }
 
     const wordIds = wordOverride ?? shuffle(quizablePool).slice(0, sessionSize).map((word) => word.id)
     if (!wordIds.length) {
-      setStudyStartError(t('study.noPool', { pool: t(`pool.${pool}` as MessageKey) }))
+      setStudyStartError(pool === 'catalog' ? t('study.noCatalog') : t('study.noPool', { pool: t(`pool.${pool}` as MessageKey) }))
       setPage('study')
+      setStudyHubVisible(true)
       return
     }
 
     const session = createStudySession(
       wordIds,
-      title ?? (pool === 'queued' ? t('sessionTitle.queue') : pool === 'mistakes' ? t('sessionTitle.mistakes') : t('sessionTitle.library')),
+      title ?? studySessionTitle(pool),
       mode,
       pool,
       poolTag || undefined,
+      storedCefr,
+      isDailyReview,
     )
     setStudyStartError('')
     setSessions((currentSessions) => [session, ...currentSessions])
@@ -1045,6 +1683,12 @@ function App() {
   }
 
   function openStudyHub() {
+    setPage('study')
+    setStudyHubVisible(true)
+  }
+
+  function openQueuedStudy() {
+    setStudyPool('queued')
     setPage('study')
     setStudyHubVisible(true)
   }
@@ -1067,6 +1711,12 @@ function App() {
     if (!currentSession) return
     const currentWordId = currentSession.wordIds[currentSession.currentIndex]
     const responseMs = Date.now() - questionStartedAt
+    if (isParagraphListening(currentSession)) {
+      const updatedSession = answerQuestion(currentSession, correct, responseMs, correct ? 1 : 0, 'listening')
+      setSessions((currentSessions) => currentSessions.map((session) => session.id === updatedSession.id ? updatedSession : session))
+      setQuestionStartedAt(Date.now())
+      return
+    }
     const scoreResult = currentWordId
       ? recordLearningResult(adaptiveScores, {
         wordId: currentWordId,
@@ -1089,6 +1739,36 @@ function App() {
     const updatedSession = answerQuestion(currentSession, correct, responseMs, scoreResult?.score ?? 0, exercise)
     setSessions((currentSessions) => currentSessions.map((session) => session.id === updatedSession.id ? updatedSession : session))
     setQuestionStartedAt(Date.now())
+    const nextGoals = recordWordsStudied(learningGoals, 1, settings.dailyGoalWords)
+    setLearningGoals(nextGoals)
+    saveLearningGoals(nextGoals)
+  }
+
+  function answerSrsQuestion(rating: SrsRating, exercise: ExerciseType = 'meaning') {
+    if (!currentSession) return
+    const currentWordId = currentSession.wordIds[currentSession.currentIndex]
+    const responseMs = Date.now() - questionStartedAt
+    const scoreResult = currentWordId
+      ? recordSrsRating(adaptiveScores, {
+        wordId: currentWordId,
+        rating,
+        exercise,
+        responseMs,
+      })
+      : null
+    if (scoreResult) setAdaptiveScores(scoreResult.scores)
+    const updatedSession = answerQuestion(
+      currentSession,
+      scoreResult?.correct ?? false,
+      responseMs,
+      scoreResult?.score ?? 0,
+      exercise,
+    )
+    setSessions((currentSessions) => currentSessions.map((session) => session.id === updatedSession.id ? updatedSession : session))
+    setQuestionStartedAt(Date.now())
+    const nextGoals = recordWordsStudied(learningGoals, 1, settings.dailyGoalWords)
+    setLearningGoals(nextGoals)
+    saveLearningGoals(nextGoals)
   }
 
   function answerMatchRound(correct = true) {
@@ -1127,15 +1807,64 @@ function App() {
     setCurrentSessionId(null)
   }
 
+  function deleteSessions(sessionIds: string[]) {
+    if (!sessionIds.length) return
+    const ids = new Set(sessionIds)
+    setSessions((currentSessions) => currentSessions.filter((session) => !ids.has(session.id)))
+    if (selectedSessionId && ids.has(selectedSessionId)) {
+      setSelectedSessionId(null)
+    }
+    if (currentSessionId && ids.has(currentSessionId)) {
+      setCurrentSessionId(null)
+      setStudyHubVisible(true)
+    }
+  }
+
+  function deleteAllSessions() {
+    setSessions([])
+    setSelectedSessionId(null)
+    setCurrentSessionId(null)
+    setStudyHubVisible(true)
+  }
+
+  function dismissWeaknesses(items: Array<{ wordId: string; exercise: ExerciseType }>) {
+    if (!items.length) return
+    setAdaptiveScores((currentScores) => clearExerciseWeaknesses(currentScores, items))
+  }
+
   function createStudyPreset() {
     const name = window.prompt(t('study.presetName'), t('study.presetDefault'))
     if (name === null) return
-    const preset = createPreset(name, studyPool, studyMode, studySize, studyPoolTag || undefined)
+    const preset = createPreset(
+      name,
+      studyPool,
+      studyMode,
+      studySize,
+      studyPoolTag || undefined,
+      normalizeCefrLevels(studyCefrLevels) ?? undefined,
+    )
     setPresets((currentPresets) => [...currentPresets, preset])
   }
 
   function duplicatePreset(preset: StudyPreset) {
-    setPresets((currentPresets) => [...currentPresets, createPreset(`${preset.name} Copy`, preset.pool, preset.mode, preset.size, preset.tag)])
+    setPresets((currentPresets) => [...currentPresets, createPreset(
+      `${preset.name} Copy`,
+      preset.pool,
+      preset.mode,
+      preset.size,
+      preset.tag,
+      preset.cefrLevels,
+    )])
+  }
+
+  function toggleStudyCefrLevel(level: CefrLevel) {
+    setStudyCefrLevels((current) => {
+      if (current.includes(level)) {
+        if (current.length === 1) return current
+        return current.filter((candidate) => candidate !== level)
+      }
+      return CEFR_LEVELS.filter((candidate) => current.includes(candidate) || candidate === level)
+    })
   }
 
   function updatePreset(id: string, update: Partial<StudyPreset>) {
@@ -1146,9 +1875,9 @@ function App() {
     setPresets((currentPresets) => currentPresets.filter((preset) => preset.id !== id))
   }
 
-  function beginDailyReview(wordIds = dueWords.map((word) => word.id)) {
+  function beginDailyReview(mode: StudyMode = 'Flashcards', wordIds = dueWords.map((word) => word.id)) {
     if (!wordIds.length) return
-    beginStudySession('Flashcards', wordIds.length, 'all', t('sessionTitle.review'), wordIds)
+    beginStudySession(mode, wordIds.length, 'all', t('sessionTitle.review'), wordIds, studyPoolTag, studyCefrLevels, true)
   }
 
   function saveTranslatedWord() {
@@ -1158,15 +1887,17 @@ function App() {
     const existingWord = words.find((candidate) => candidate.word.toLocaleLowerCase() === word.toLocaleLowerCase())
     if (existingWord) {
       setSelectedId(existingWord.id)
+      setContextSource('library')
       setPage('library')
       return
     }
 
     const newWord = withLocalizedMeaning(createWordRecord({ word, meaning: translation, source: '', cefr: resolveCefrLevel(word) as WordRecord['cefr'] | undefined }), settings.targetLanguage, translation)
-    newWord.translation = translation
+    newWord.translation = formatMeaningText(translation, settings.targetLanguage)
     setWords((currentWords) => [newWord, ...currentWords])
     setManualOrder((currentOrder) => [newWord.id, ...currentOrder])
     setSelectedId(newWord.id)
+    setContextSource('library')
     setPage('library')
   }
 
@@ -1175,6 +1906,8 @@ function App() {
     if (existingWord) {
       if (existingWord.archived) updateWord(existingWord.id, { archived: false })
       setSelectedId(existingWord.id)
+      setExplorerPreviewWord(null)
+      setContextSource('library')
       return
     }
 
@@ -1189,7 +1922,7 @@ function App() {
       pronunciation: entry.pronunciation,
       partOfSpeech: entry.partOfSpeech || 'word',
       meaningLanguage: 'English',
-      meaningTranslations: { English: entry.meaning },
+      meaningTranslations: { English: formatMeaningText(entry.meaning, 'English') },
       examples: entry.examples,
       synonyms: entry.synonyms,
       inboxStatus: 'new',
@@ -1197,6 +1930,106 @@ function App() {
     setWords((currentWords) => [newWord, ...currentWords])
     setManualOrder((currentOrder) => [newWord.id, ...currentOrder])
     setSelectedId(newWord.id)
+    setExplorerPreviewWord(null)
+    setContextSource('library')
+  }
+
+  function saveExplorerPreviewWord(word: WordRecord) {
+    saveExplorerWord({
+      word: word.word,
+      pronunciation: word.pronunciation,
+      partOfSpeech: word.partOfSpeech,
+      meaning: word.detailedMeaning?.trim() || word.meaning,
+      examples: word.examples,
+      synonyms: word.synonyms,
+    })
+  }
+
+  function addReadingWordToInbox(word: string) {
+    const normalized = word.trim().toLocaleLowerCase()
+    if (!normalized) return
+    const existing = words.find((candidate) => candidate.word.toLocaleLowerCase() === normalized)
+    if (existing) {
+      if (existing.archived) updateWord(existing.id, { archived: false, inboxStatus: 'new' })
+      else if ((existing.inboxStatus ?? 'dismissed') === 'dismissed') updateWord(existing.id, { inboxStatus: 'new' })
+      return
+    }
+    const newWord = withLocalizedMeaning(
+      createWordRecord({ word: normalized, meaning: '', source: 'Reading mode', cefr: resolveCefrLevel(normalized) as WordRecord['cefr'] | undefined }),
+      settings.targetLanguage,
+      '',
+    )
+    newWord.inboxStatus = 'new'
+    setWords((currentWords) => [newWord, ...currentWords])
+    setManualOrder((currentOrder) => [newWord.id, ...currentOrder])
+  }
+
+  function addPackWordsToInbox(packWords: string[], source: string, cefr?: CefrLevel) {
+    const additions: WordRecord[] = []
+    for (const rawWord of packWords) {
+      const normalized = rawWord.trim().toLocaleLowerCase()
+      if (!normalized) continue
+      const existing = words.find((candidate) => candidate.word.toLocaleLowerCase() === normalized)
+      if (existing) {
+        if (existing.archived) updateWord(existing.id, { archived: false, inboxStatus: 'new', source })
+        else if ((existing.inboxStatus ?? 'dismissed') === 'dismissed') updateWord(existing.id, { inboxStatus: 'new', source })
+        continue
+      }
+      const newWord = withLocalizedMeaning(
+        createWordRecord({
+          word: normalized,
+          meaning: '',
+          source,
+          cefr: (cefr ?? resolveCefrLevel(normalized)) as WordRecord['cefr'] | undefined,
+        }),
+        settings.targetLanguage,
+        '',
+      )
+      newWord.inboxStatus = 'new'
+      additions.push(newWord)
+    }
+    if (!additions.length) return
+    setWords((currentWords) => [...additions, ...currentWords])
+    setManualOrder((currentOrder) => [...additions.map((word) => word.id), ...currentOrder])
+  }
+
+  function unsaveExplorerWord(word: string) {
+    const normalized = word.trim().toLocaleLowerCase()
+    const existingWord = words.find((candidate) => candidate.word.toLocaleLowerCase() === normalized)
+    if (!existingWord || existingWord.archived) return
+    updateWord(existingWord.id, { archived: true })
+    if (selectedId === existingWord.id) {
+      setSelectedId(null)
+      setContextSource(null)
+    }
+  }
+
+  const isStudyWordInLibrary = useCallback((word: WordRecord) => (
+    activeWords.some((candidate) => candidate.word.toLocaleLowerCase() === word.word.toLocaleLowerCase())
+  ), [activeWords])
+
+  function saveStudyWordToLibrary(word: WordRecord) {
+    const libraryMatch = activeWords.find(
+      (candidate) => candidate.word.toLocaleLowerCase() === word.word.toLocaleLowerCase(),
+    )
+    if (libraryMatch) {
+      setSelectedId(libraryMatch.id)
+      setContextSource('library')
+      return
+    }
+
+    const storedWord = words.find((candidate) => candidate.id === word.id) ?? word
+    updateWord(storedWord.id, {
+      ephemeral: false,
+      archived: false,
+      inboxStatus: storedWord.inboxStatus ?? 'new',
+      source: storedWord.source === 'Catalog Study' ? 'Study' : storedWord.source,
+    })
+    setManualOrder((currentOrder) => (
+      currentOrder.includes(storedWord.id) ? currentOrder : [storedWord.id, ...currentOrder]
+    ))
+    setSelectedId(storedWord.id)
+    setContextSource('library')
   }
 
   function moveWord(wordId: string, direction: 'up' | 'down') {
@@ -1253,66 +2086,208 @@ function App() {
     })
   }
 
-  function handleExport(format: 'json' | 'csv') {
-    const content = format === 'json' ? exportLibraryJson(words) : exportLibraryCsv(words)
-    const extension = format === 'json' ? 'json' : 'csv'
-    const mimeType = format === 'json' ? 'application/json' : 'text/csv'
-    downloadTextFile(content, `wordlistener-library.${extension}`, mimeType)
+  const exportContext = useMemo<ExportContext>(() => ({
+    words,
+    manualOrder,
+    visibleWords,
+    selectedIds: selectedLibraryIds,
+    settings,
+    adaptiveScores,
+    reviewsPaused,
+    sessions,
+    presets,
+  }), [words, manualOrder, visibleWords, selectedLibraryIds, settings, adaptiveScores, reviewsPaused, sessions, presets])
+
+  async function handleExport(scope: ExportScope, format: ExportFormat, include: ExportIncludeFlags) {
+    return buildExportContent(format, scope, include, exportContext)
   }
 
-  async function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    if (!file) return
+  async function handleImportFile(file: File) {
+    const text = await file.text()
+    const parsed = parseBackupJson(text)
+    if (parsed.error || !parsed.backup) {
+      setImportPreview({ items: [], error: parsed.error ?? 'invalid_format' })
+      setImportFeedback('')
+      return
+    }
 
-    const preview = previewJsonImport(await file.text(), words)
-    setImportPreview(preview)
+    setImportPreview(previewBackupImport(parsed.backup, words, {
+      mergeExisting: importOptions.mergeExisting,
+      restoreArchived: importOptions.restoreArchived,
+    }))
     setImportFeedback('')
-    event.target.value = ''
+  }
+
+  function handleImportOptionsChange(nextOptions: ImportOptions) {
+    setImportOptions(nextOptions)
+    if (!importPreview?.bundle) return
+    setImportPreview(previewBackupImport(importPreview.bundle, words, {
+      mergeExisting: nextOptions.mergeExisting,
+      restoreArchived: nextOptions.restoreArchived,
+    }))
   }
 
   function handleImport() {
     if (!importPreview) return
 
-    const result = importPreviewItems(importPreview, words, restoreArchived)
+    const result = applyBackupImport(importPreview, {
+      words,
+      manualOrder,
+      settings,
+      adaptiveScores,
+      reviewsPaused,
+      sessions,
+      presets,
+    }, importOptions)
+
     setWords(result.words)
-    setManualOrder((currentOrder) => [
-      ...result.addedIds,
-      ...currentOrder.filter((id) => !result.addedIds.includes(id)),
-    ])
+    setManualOrder(result.manualOrder)
+    if (result.adaptiveScores) setAdaptiveScores(result.adaptiveScores)
+    if (typeof result.reviewsPaused === 'boolean') {
+      setReviewsPaused(result.reviewsPaused)
+      saveReviewsPaused(result.reviewsPaused)
+    }
+    if (result.sessions) setSessions(result.sessions)
+    if (result.presets) setPresets(result.presets)
+    if (result.settings) setSettings(result.settings)
+
     setImportFeedback(t('import.feedback', {
       added: result.addedIds.length,
       wordLabel: result.addedIds.length === 1 ? t('import.word') : t('import.words'),
       restored: result.restoredIds.length ? t('import.restored', { count: result.restoredIds.length }) : '',
+      merged: result.mergedIds.length ? t('import.mergedCount', { count: result.mergedIds.length }) : '',
     }))
   }
 
   const isSettingsPage = page === 'settings' || page === 'import-export'
   const isDetailPage = page === 'detail'
-  const isInboxPage = page === 'inbox'
+  const isLearningPage = page === 'learning'
   const isStudyPage = page === 'study'
   const isSessionsPage = page === 'sessions'
+  const selectedSession = isSessionsPage
+    ? sessions.find((session) => session.id === selectedSessionId) ?? null
+    : null
   const isTranslatorPage = page === 'translator'
   const isExplorerPage = page === 'explorer'
-  const isMistakesPage = page === 'mistakes'
-  const isReviewPage = page === 'review'
   const isLibraryPage = page === 'library'
-  const hasActiveLibraryFilters = libraryFilter === 'favorites'
+  const hasActiveLibraryFilters = libraryFilter === 'favorites' || libraryFilter === 'archived'
     || originFilter === 'extension'
     || sourceFilter !== 'All'
     || tagFilter !== 'All'
     || learningFilter !== 'All'
     || dateFilter !== 'all'
+    || cefrFilter !== 'All'
+
+  const isLibraryTrulyEmpty = activeWords.length === 0 && !search && !hasActiveLibraryFilters
+
+  const extensionWordCount = useMemo(
+    () => activeWords.filter((word) => word.origin === 'extension').length,
+    [activeWords],
+  )
+
+  const syncStatusLabel = useMemo(() => {
+    if (!user) return undefined
+    if (syncStatus.state === 'syncing') return t('sync.syncing')
+    if (syncStatus.state === 'offline') return t('sync.offline')
+    if (syncStatus.error) return t('sync.error')
+    if (syncStatus.lastSyncedAt) {
+      const time = new Intl.DateTimeFormat(localeTag(settings.siteLanguage), {
+        dateStyle: 'short',
+        timeStyle: 'short',
+      }).format(new Date(syncStatus.lastSyncedAt))
+      return t('sync.lastSynced', { time })
+    }
+    return t('sync.never')
+  }, [settings.siteLanguage, syncStatus.error, syncStatus.lastSyncedAt, syncStatus.state, t, user])
+
+  const showWelcome = !authLoading && !user && !welcomeDismissed && page !== 'auth'
+
+  const conflictPreview = useMemo(() => {
+    if (!pendingConflict) return null
+    return buildConflictPreview(getAppState(), pendingConflict.payload)
+  }, [getAppState, pendingConflict])
+
+  const activeNudge = useMemo(() => {
+    void nudgeRevision
+    if (user || isStudyRuntime || showWelcome) return null
+    return resolveActiveNudge({
+      activeWordCount: activeWords.length,
+      extensionWordCount,
+    })
+  }, [activeWords.length, extensionWordCount, isStudyRuntime, nudgeRevision, showWelcome, user])
+
+  const mobileNavActive = useMemo<MobileNavTab>(() => {
+    if (isStudyPage) return 'study'
+    if (isLearningPage) return 'inbox'
+    if (isExplorerPage) return 'explorer'
+    if (isLibraryPage && libraryFilter === 'all') return 'library'
+    return 'more'
+  }, [isExplorerPage, isLearningPage, isLibraryPage, isStudyPage, libraryFilter])
+
+  const showMobileChrome = isMobile && !isStudyRuntime && !showWelcome && page !== 'auth'
+  const showPwaInstallBanner = showMobileChrome && pwaInstallVisible && Boolean(pwaInstallPrompt)
+
+  if (authLoading) {
+    return (
+      <I18nProvider language={settings.siteLanguage}>
+        <section className="auth-page auth-page--loading" aria-busy="true">
+          <div className="auth-shell">
+            <div className="auth-brand">
+              <img src={logoIcon} alt="" className="auth-logo" />
+              <h1>{t('auth.heroTitle')}</h1>
+              <p className="auth-hero-copy">{t('auth.loading')}</p>
+            </div>
+          </div>
+        </section>
+      </I18nProvider>
+    )
+  }
+
+  if (page === 'auth') {
+    return (
+      <I18nProvider language={settings.siteLanguage}>
+        <AuthPage onBack={closeAuthPage} />
+      </I18nProvider>
+    )
+  }
+
+  if (showWelcome) {
+    return (
+      <I18nProvider language={settings.siteLanguage}>
+        <WelcomeGate
+          onSignIn={openAuthPage}
+          onContinueGuest={continueAsGuest}
+        />
+      </I18nProvider>
+    )
+  }
 
   return (
     <I18nProvider language={settings.siteLanguage}>
     <div
-      className={`app-shell${sidebarOpen ? '' : ' sidebar-collapsed'}${contextPanelOpen ? '' : ' context-collapsed'}${isStudyRuntime ? ' study-focus' : ''}`}
+      className={`app-shell${sidebarOpen ? '' : ' sidebar-collapsed'}${contextPanelOpen ? '' : ' context-collapsed'}${isStudyRuntime ? ' study-focus' : ''}${isMobile ? ' mobile-layout' : ''}${isMobile && sidebarOpen ? ' sidebar-drawer-open' : ''}${isMobile && contextPanelOpen ? ' mobile-context-open' : ''}`}
       style={{
         '--sidebar-width': sidebarOpen ? `${panelLayout.sidebarWidth}px` : '0px',
         '--context-width': contextPanelOpen ? `${panelLayout.contextWidth}px` : '0px',
       } as CSSProperties}
     >
-      <aside className="sidebar" aria-hidden={!sidebarOpen}>
+      {isMobile && sidebarOpen && (
+        <button
+          type="button"
+          className="mobile-drawer-backdrop"
+          aria-label={t('aria.closeSidebar')}
+          onClick={closeMobileDrawer}
+        />
+      )}
+      {isMobile && contextPanelOpen && (
+        <button
+          type="button"
+          className="mobile-context-backdrop"
+          aria-label={t('aria.collapseContext')}
+          onClick={() => setContextPanelOpen(false)}
+        />
+      )}
+      <aside className="sidebar" aria-hidden={!sidebarOpen && !isMobile}>
         <div className="brand-row">
           <img src={logoIcon} alt="" className="brand-mark" />
           <span className="brand-name">WordListener</span>
@@ -1342,10 +2317,10 @@ function App() {
           />
           {navSections.map((section) => (
             <div className="nav-section" key={section.label || 'library'}>
-              {section.label && <p className="nav-section-label">{t(section.label === 'Settings' ? 'nav.sectionSettings' : `nav.${section.label}` as MessageKey)}</p>}
+              {section.label && <p className="nav-section-label">{t(section.label === 'Settings' ? 'nav.sectionSettings' : section.label === 'Learning' ? 'nav.sectionLearning' : `nav.${section.label}` as MessageKey)}</p>}
               {section.items.map((item) => (
                 <button
-                  className={`nav-item ${item.label === 'Library' && page === 'library' && libraryFilter === 'all' || item.label === 'Favorites' && page === 'library' && libraryFilter === 'favorites' || item.label === 'Inbox' && isInboxPage || item.label === 'Review' && isReviewPage || item.label === 'Mistakes' && isMistakesPage || item.label === 'Study' && isStudyPage || item.label === 'Sessions' && isSessionsPage || item.label === 'Explorer' && isExplorerPage || item.label === 'Translator' && isTranslatorPage || item.label === 'Settings' && page === 'settings' || item.label === 'Import / Export' && page === 'import-export' ? 'active' : ''}`}
+                  className={`nav-item ${item.label === 'Library' && page === 'library' && libraryFilter === 'all' || item.label === 'Favorites' && page === 'library' && libraryFilter === 'favorites' || item.label === 'Inbox' && isLearningPage || item.label === 'Study' && isStudyPage || item.label === 'Sessions' && isSessionsPage || item.label === 'Explorer' && isExplorerPage || item.label === 'Translator' && isTranslatorPage || item.label === 'Settings' && page === 'settings' || item.label === 'Import / Export' && page === 'import-export' ? 'active' : ''}`}
                   key={item.label}
                   onMouseEnter={(event) => showNavPill(event.currentTarget)}
                   onFocus={(event) => showNavPill(event.currentTarget)}
@@ -1359,17 +2334,20 @@ function App() {
                       setLibraryFilter('favorites')
                     }
                     if (item.label === 'Inbox') {
-                      setPage('inbox')
+                      setPage('learning')
                       setSelectedInboxIds([])
+                      window.location.hash = `#inbox/${learningHubTab}`
                     }
-                    if (item.label === 'Review') setPage('review')
-                    if (item.label === 'Mistakes') setPage('mistakes')
                     if (item.label === 'Study') openStudyHub()
-                    if (item.label === 'Sessions') setPage('sessions')
+                    if (item.label === 'Sessions') {
+                      setPage('sessions')
+                      setContextPanelOpen(true)
+                    }
                     if (item.label === 'Explorer') setPage('explorer')
                     if (item.label === 'Translator') setPage('translator')
                     if (item.label === 'Settings') setPage('settings')
                     if (item.label === 'Import / Export') setPage('import-export')
+                    closeMobileDrawer()
                   }}
                 >
                   <span className="nav-icon" aria-hidden="true">
@@ -1377,7 +2355,7 @@ function App() {
                       <img
                         src={navAssetIcons[item.label]}
                         alt=""
-                        className={`nav-asset-icon${item.label === 'Import / Export' ? ' nav-asset-icon--invert' : ''}`}
+                        className={`nav-asset-icon${item.label === 'Import / Export' ? ' nav-asset-icon--import-export' : ''}`}
                       />
                     ) : (
                       item.icon
@@ -1386,7 +2364,7 @@ function App() {
                   <span>{t(`nav.${item.label}` as MessageKey)}</span>
                   {'count' in item && (
                     <span className="nav-count">
-                      {item.count === 'library' ? activeWords.length : item.count === 'favorites' ? favoriteCount : item.count === 'inbox' ? inboxNewCount : item.count === 'review' ? dueWords.length : weaknessCount}
+                      {item.count === 'library' ? activeWords.length : item.count === 'favorites' ? favoriteCount : item.count === 'learning' ? learningNavBadge : 0}
                     </span>
                   )}
                 </button>
@@ -1395,14 +2373,15 @@ function App() {
           ))}
         </nav>
 
-        <div className="profile-card">
-          <div className="avatar">K</div>
-          <div className="profile-copy">
-            <strong>Kerem</strong>
-            <span>Pro</span>
-          </div>
-          <button className="profile-menu icon-button" aria-label={t('aria.profileMenu')}>⌄</button>
-        </div>
+        <AccountMenu
+          onOpenAuth={openAuthPage}
+          onOpenAccountSettings={openAccountSettings}
+          onSyncNow={() => void syncNow()}
+          syncLabel={syncStatusLabel}
+          syncBusy={syncStatus.state === 'syncing' || syncStatus.state === 'offline'}
+          showNotBackedUp={!user}
+          backupWarning={!user && activeWords.length >= SIGN_IN_NUDGE_WORD_THRESHOLD}
+        />
         {sidebarOpen && (
           <div
             className="panel-resize-handle panel-resize-handle--sidebar"
@@ -1420,7 +2399,7 @@ function App() {
 
       <main className="workspace">
         <header className="workspace-toolbar">
-          {!sidebarOpen && (
+          {!sidebarOpen && !isMobile && (
             <button
               className="icon-button brand-action sidebar-open-button"
               aria-label={t('aria.openSidebar')}
@@ -1432,13 +2411,18 @@ function App() {
           <SearchField
             value={search}
             onChange={setSearch}
-            placeholder={isSettingsPage ? t('search.settings') : isInboxPage ? t('search.inbox') : isExplorerPage ? t('search.explorer') : t('search.words')}
-            ariaLabel={isSettingsPage ? t('search.settings') : isInboxPage ? t('search.inbox') : isExplorerPage ? t('search.explorer') : t('search.words')}
+            placeholder={isSettingsPage ? t('search.settings') : isLearningPage ? t('search.inbox') : isExplorerPage ? t('search.explorer') : t('search.words')}
+            ariaLabel={isSettingsPage ? t('search.settings') : isLearningPage ? t('search.inbox') : isExplorerPage ? t('search.explorer') : t('search.words')}
             disabled={isSettingsPage}
             inputRef={searchInputRef}
             suggestions={searchSuggestions}
             onSelectSuggestion={selectWord}
-            resultCount={isLibraryPage ? visibleWords.length : isInboxPage ? visibleInboxWords.length : undefined}
+            resultCount={isLibraryPage ? visibleWords.length : isLearningPage ? (
+              learningHubTab === 'new' || learningHubTab === 'later' ? visibleTriageWords.length
+                : learningHubTab === 'due' ? visibleDueWordsFiltered.length
+                  : learningHubTab === 'queue' ? visibleQueueWords.length
+                    : undefined
+            ) : undefined}
           />
           {isLibraryPage && (
             <div className="toolbar-filters">
@@ -1458,6 +2442,7 @@ function App() {
                   <div className="toolbar-filters-row">
                     <button className={`filter-pill ${libraryFilter === 'all' ? 'selected' : ''}`} onClick={() => setLibraryFilter('all')}>{t('filter.all')}</button>
                     <button className={`filter-pill ${libraryFilter === 'favorites' ? 'selected' : ''}`} onClick={() => setLibraryFilter((current) => current === 'favorites' ? 'all' : 'favorites')}>{t('filter.favorites')}</button>
+                    <button className={`filter-pill ${libraryFilter === 'archived' ? 'selected' : ''}`} onClick={() => setLibraryFilter((current) => current === 'archived' ? 'all' : 'archived')}>{t('filter.archived')}</button>
                     <button
                       className={`filter-pill ${originFilter === 'extension' ? 'selected' : ''}`}
                       onClick={() => {
@@ -1470,6 +2455,18 @@ function App() {
                     </button>
                   </div>
                   <div className="toolbar-filters-grid">
+                    <FilterMenu
+                      menuId="toolbar-cefr"
+                      fieldLabel={t('filter.cefr')}
+                      label={t('filter.allLevels')}
+                      value={cefrFilter}
+                      defaultValue="All"
+                      options={libraryCefrOptions}
+                      onChange={setCefrFilter}
+                      ariaLabel={t('aria.filterCefr')}
+                      openMenuId={openFilterMenuId}
+                      onOpenMenuIdChange={setOpenFilterMenuId}
+                    />
                     <FilterMenu
                       menuId="toolbar-source"
                       fieldLabel={t('filter.source')}
@@ -1529,6 +2526,7 @@ function App() {
                         setLearningFilter('All')
                         setDateFilter('all')
                         setOriginFilter('all')
+                        setCefrFilter('All')
                       }}
                     >
                       {t('clearAll')}
@@ -1538,7 +2536,7 @@ function App() {
               )}
             </div>
           )}
-          {!contextPanelOpen && (
+          {!contextPanelOpen && !isMobile && (
             <button
               className="icon-button brand-action context-open-button"
               aria-label={t('aria.openContext')}
@@ -1549,13 +2547,32 @@ function App() {
           )}
         </header>
 
+        {activeNudge && (
+          <SignInNudgeBanner
+            kind={activeNudge.kind}
+            count={activeNudge.count}
+            onSignIn={openAuthPage}
+            onDismiss={() => {
+              dismissNudge(activeNudge.kind)
+              setNudgeRevision((value) => value + 1)
+            }}
+          />
+        )}
+
+        {showPwaInstallBanner && (
+          <PwaInstallBanner
+            onInstall={() => void handlePwaInstall()}
+            onDismiss={handleDismissPwaInstall}
+          />
+        )}
+
         <div className="workspace-content">
-          {!isSettingsPage && !isDetailPage && !isExplorerPage && !isInboxPage && !isMistakesPage && !isReviewPage && !isStudyPage && !isSessionsPage && !isTranslatorPage ? (
+          {!isSettingsPage && !isDetailPage && !isExplorerPage && !isLearningPage && !isStudyPage && !isSessionsPage && !isTranslatorPage ? (
             <>
             <div className="page-heading">
             <div>
-              <p className="eyebrow">{t('library.eyebrow')}</p>
-              <h1>{t('library.title')} <span>{t('library.wordCount', { count: activeWords.length })}</span></h1>
+              <p className="eyebrow">{libraryFilter === 'archived' ? t('library.archivedTitle') : t('library.eyebrow')}</p>
+              <h1>{libraryFilter === 'archived' ? t('library.archivedTitle') : t('library.title')} <span>{t('library.wordCount', { count: libraryFilter === 'archived' ? archivedWords.length : activeWords.length })}</span></h1>
             </div>
             </div>
 
@@ -1573,6 +2590,9 @@ function App() {
                 </span>
                 {t('filter.favorites')}
               </button>
+              <button className={`filter-pill ${libraryFilter === 'archived' ? 'selected' : ''}`} onClick={() => setLibraryFilter((current) => current === 'archived' ? 'all' : 'archived')}>
+                {t('filter.archived')}
+              </button>
               <button className={`filter-pill filter-pill-extension ${originFilter === 'extension' ? 'selected' : ''}`} onClick={() => {
                 if (originFilter === 'extension') {
                   setOriginFilter('all')
@@ -1587,6 +2607,17 @@ function App() {
                   </>
                 )}
               </button>
+              <FilterMenu
+                menuId="library-cefr"
+                label={t('filter.cefr')}
+                value={cefrFilter}
+                defaultValue="All"
+                options={libraryCefrOptions}
+                onChange={setCefrFilter}
+                ariaLabel={t('aria.filterCefr')}
+                openMenuId={openFilterMenuId}
+                onOpenMenuIdChange={setOpenFilterMenuId}
+              />
               <FilterMenu
                 menuId="library-source"
                 label={t('filter.source')}
@@ -1661,10 +2692,12 @@ function App() {
             </div>
           )}
 
-          {(search || libraryFilter === 'favorites' || originFilter === 'extension' || sourceFilter !== 'All' || tagFilter !== 'All' || learningFilter !== 'All' || dateFilter !== 'all') && (
+          {(search || libraryFilter === 'favorites' || libraryFilter === 'archived' || originFilter === 'extension' || sourceFilter !== 'All' || tagFilter !== 'All' || learningFilter !== 'All' || dateFilter !== 'all' || cefrFilter !== 'All') && (
             <div className="active-filters">
               {search && <FilterChip label={t('chip.search', { query: search })} onClear={() => setSearch('')} />}
               {libraryFilter === 'favorites' && <FilterChip label={t('filter.favorites')} onClear={() => setLibraryFilter('all')} />}
+              {libraryFilter === 'archived' && <FilterChip label={t('filter.archived')} onClear={() => setLibraryFilter('all')} />}
+              {cefrFilter !== 'All' && <FilterChip label={t('chip.cefr', { value: cefrFilter })} onClear={() => setCefrFilter('All')} />}
               {sourceFilter !== 'All' && <FilterChip label={t('chip.source', { value: sourceFilter })} onClear={() => setSourceFilter('All')} />}
               {tagFilter !== 'All' && <FilterChip label={t('chip.tag', { value: tagFilter })} onClear={() => setTagFilter('All')} />}
               {learningFilter !== 'All' && <FilterChip label={t('chip.learning', { value: t(`status.${learningFilter}` as MessageKey) })} onClear={() => setLearningFilter('All')} />}
@@ -1678,6 +2711,7 @@ function App() {
                 setLearningFilter('All')
                 setDateFilter('all')
                 setOriginFilter('all')
+                setCefrFilter('All')
               }}>{t('clearAll')}</button>
             </div>
           )}
@@ -1687,11 +2721,18 @@ function App() {
             <div className="library-bulk">
               <span className="selection-count">{t('inbox.selected', { count: selectedLibraryIds.length })}</span>
               <div>
-                <button className="inbox-action queue" onClick={bulkQueueLibrary}>☷ {t('inbox.addQueue')}</button>
-                <button className="inbox-action later" onClick={bulkFavoriteLibrary}>
-                  {visibleWords.filter((word) => selectedLibraryIds.includes(word.id)).every((word) => word.favorite) ? t('library.unfavorite') : t('detail.favorite')}
-                </button>
-                <button className="inbox-action dismiss" onClick={bulkArchiveLibrary}>{t('detail.archive')}</button>
+                {libraryFilter !== 'archived' && (
+                  <>
+                    <button className="inbox-action queue" onClick={bulkQueueLibrary}>☷ {t('inbox.addQueue')}</button>
+                    <button className="inbox-action later" onClick={bulkFavoriteLibrary}>
+                      {visibleWords.filter((word) => selectedLibraryIds.includes(word.id)).every((word) => word.favorite) ? t('library.unfavorite') : t('detail.favorite')}
+                    </button>
+                    <button className="inbox-action dismiss" onClick={bulkArchiveLibrary}>{t('detail.archive')}</button>
+                  </>
+                )}
+                {libraryFilter === 'archived' && (
+                  <button className="inbox-action queue" onClick={bulkRestoreLibrary}>{t('library.restore')}</button>
+                )}
               </div>
             </div>
           )}
@@ -1740,7 +2781,7 @@ function App() {
                   onSelect={() => selectWord(word.id)}
                   onToggleChecked={() => toggleLibrarySelection(word.id)}
                   onToggleFavorite={() => updateWord(word.id, { favorite: !word.favorite })}
-                  onArchive={() => updateWord(word.id, { archived: true })}
+                  onArchive={() => updateWord(word.id, { archived: libraryFilter === 'archived' ? false : true })}
                   canMoveUp={orderedActiveWords[0]?.id !== word.id}
                   canMoveDown={orderedActiveWords[orderedActiveWords.length - 1]?.id !== word.id}
                   onMoveUp={() => moveWord(word.id, 'up')}
@@ -1751,9 +2792,19 @@ function App() {
                   }}
                   onDragStart={() => setDraggedWordId(word.id)}
                   ttsSettings={settings}
+                  maturity={resolveWordMaturity(adaptiveScores[word.id])}
                 />
               ))}
             </div>
+          ) : isLibraryTrulyEmpty ? (
+            <LibraryEmptyOnboarding
+              onSync={() => syncExtensionWords()}
+              onExplore={() => setPage('explorer')}
+              onAddWord={() => setIsAddFormOpen(true)}
+              onOpenTranslator={() => setPage('translator')}
+              extensionWordCount={extensionWordCount}
+              syncing={extensionLoading}
+            />
           ) : (
             <div className="empty-state">
               <span className="empty-icon">⌕</span>
@@ -1764,7 +2815,7 @@ function App() {
             </>
           ) : isDetailPage ? (
             <WordDetailPage
-              word={selectedWord}
+              word={selectedWord ?? undefined}
               settings={settings}
               onBack={() => setPage('library')}
               onUpdate={(update) => selectedWord && updateWord(selectedWord.id, update)}
@@ -1772,50 +2823,62 @@ function App() {
           ) : isExplorerPage ? (
             <ExplorerPage
               query={explorerQuery}
-              entry={explorerEntry}
-              savedWord={explorerSavedWord}
               savedWords={activeWords}
               entries={explorerEntries}
+              mode={explorerMode}
+              onModeChange={setExplorerMode}
+              randomSession={explorerRandomSession}
+              onRandomSessionChange={setExplorerRandomSession}
               onQueryChange={setExplorerQuery}
-              onSelectWord={setExplorerQuery}
+              onSelectWord={selectExplorerWord}
+              onContextWord={previewExplorerContextWord}
               onSave={saveExplorerWord}
+              onUnsave={unsaveExplorerWord}
+              onAddReadingWord={addReadingWordToInbox}
+              onAddPackWords={addPackWordsToInbox}
               settings={settings}
             />
-          ) : isInboxPage ? (
-            <InboxPage
-              words={visibleInboxWords}
-              counts={inboxCounts}
-              activeTab={inboxTab}
-              selectedIds={selectedInboxIds}
+          ) : isLearningPage ? (
+            <Suspense fallback={<PageFallback />}>
+            <LearningHubPage
+              activeTab={learningHubTab}
+              counts={{
+                new: inboxCounts.new,
+                later: inboxCounts.later,
+                due: dueWords.length,
+                weak: weaknessCount,
+                queue: queuedWords.length,
+              }}
+              triageWords={visibleTriageWords}
+              selectedInboxIds={selectedInboxIds}
               selectedWordId={selectedWord?.id}
               ttsSettings={settings}
               meaningOf={studyMeaningOf}
-              onTabChange={(tab) => {
-                setInboxTab(tab)
-                setSelectedInboxIds([])
-              }}
-              onSelectWord={selectWord}
-              onToggleSelect={toggleInboxSelection}
-              onToggleAll={toggleAllInboxSelection}
-              onBulkAction={(status) => decideInboxWord(selectedInboxIds, status)}
-            />
-          ) : isMistakesPage ? (
-            <MistakesPage
+              dueWords={visibleDueWordsFiltered}
+              reviewsPaused={reviewsPaused}
+              targetLanguage={settings.targetLanguage}
+              queueWords={visibleQueueWords}
               words={orderedActiveWords}
               scores={adaptiveScores}
-              onStart={(mode, pool) => beginStudySession(mode, studySize, pool, t('sessionTitle.mistakes'))}
+              onTabChange={(tab) => {
+                setLearningHubTab(tab)
+                setSelectedInboxIds([])
+                window.location.hash = `#inbox/${tab}`
+              }}
               onSelectWord={selectWord}
-              onOpenStudy={openStudyHub}
+              onToggleInboxSelect={toggleInboxSelection}
+              onToggleAllInbox={toggleAllInboxSelection}
+              onBulkTriageAction={(status) => decideInboxWord(selectedInboxIds, status)}
+              onToggleReviewsPaused={() => setReviewsPaused((paused) => !paused)}
+              onStartReview={beginDailyReview}
+              onStartStudy={(mode, pool) => beginStudySession(mode, studySize, pool, t('sessionTitle.mistakes'))}
+              onDismissWeaknesses={dismissWeaknesses}
+              onStudyQueue={openQueuedStudy}
+              dailyGoal={learningGoals.dailyGoal}
+              wordsStudiedToday={learningGoals.wordsStudiedToday}
+              streak={learningGoals.streak}
             />
-          ) : isReviewPage ? (
-            <DailyReviewPage
-              dueWords={dueWords}
-              paused={reviewsPaused}
-              targetLanguage={settings.targetLanguage}
-              onTogglePaused={() => setReviewsPaused((paused) => !paused)}
-              onStart={beginDailyReview}
-              onSelectWord={selectWord}
-            />
+            </Suspense>
           ) : isStudyPage ? (
             <StudyPage
               session={studyHubVisible ? undefined : currentSession}
@@ -1827,12 +2890,20 @@ function App() {
               availableCount={studyPoolWords.length}
               availableTags={tags}
               selectedTag={studyPoolTag}
+              selectedCefrLevels={studyCefrLevels}
+              studyStarting={studyStarting}
               onTagChange={setStudyPoolTag}
-              onStart={beginStudySession}
+              onCefrLevelToggle={toggleStudyCefrLevel}
+              onStart={(mode, size) => void beginStudySession(mode, size, studyPool, undefined, undefined, studyPoolTag, studyCefrLevels, false, listeningKind)}
               selectedMode={studyMode}
+              listeningKind={listeningKind}
+              listeningDifficulty={listeningDifficulty}
               selectedSize={studySize}
               selectedPool={studyPool}
               onModeChange={setStudyMode}
+              onListeningKindChange={setListeningKind}
+              onListeningDifficultyChange={setListeningDifficulty}
+              onVolumeChange={(volume) => updateSettings({ pronunciationVolume: volume })}
               onSizeChange={setStudySize}
               onPoolChange={(pool) => {
                 setStudyPool(pool)
@@ -1849,9 +2920,20 @@ function App() {
               onDeletePreset={deletePreset}
               onStartPreset={(preset) => {
                 if (preset.pool === 'tag' && preset.tag) setStudyPoolTag(preset.tag)
-                beginStudySession(preset.mode, preset.size, preset.pool, preset.name, undefined, preset.tag)
+                setStudyPool(preset.pool)
+                setStudyCefrLevels(preset.cefrLevels?.length ? preset.cefrLevels : [...CEFR_LEVELS])
+                void beginStudySession(
+                  preset.mode,
+                  preset.size,
+                  preset.pool,
+                  preset.name,
+                  undefined,
+                  preset.tag,
+                  preset.cefrLevels?.length ? preset.cefrLevels : [...CEFR_LEVELS],
+                )
               }}
               onAnswer={answerCurrentQuestion}
+              onSrsAnswer={answerSrsQuestion}
               onAnswerMatchRound={answerMatchRound}
               onAbandon={() => currentSession && abandonSession(currentSession.id)}
               onBackToHub={openStudyHub}
@@ -1859,14 +2941,24 @@ function App() {
               onAbandonResume={abandonResumeSession}
               onOpenSessions={() => setPage('sessions')}
               ttsSettings={settings}
+              isStudyWordSaved={isStudyWordInLibrary}
+              onSaveStudyWord={saveStudyWordToLibrary}
             />
           ) : isSessionsPage ? (
             <SessionsPage
               sessions={sessions}
-              words={words}
+              words={activeWords}
+              scores={adaptiveScores}
+              goals={learningGoals}
+              selectedSessionId={selectedSessionId}
+              statusFilter={sessionStatusFilter}
+              onSelectSession={selectSession}
+              onStatusFilterChange={setSessionStatusFilter}
               onContinue={continueSession}
               onAbandon={abandonSession}
-              onStart={beginStudySession}
+              onDeleteSessions={deleteSessions}
+              onDeleteAllSessions={deleteAllSessions}
+              onStart={openStudyHub}
             />
           ) : isTranslatorPage ? (
             <TranslatorPage
@@ -1887,6 +2979,24 @@ function App() {
               onSaveWord={saveTranslatedWord}
               ttsSettings={settings}
             />
+          ) : page === 'import-export' ? (
+            <Suspense fallback={<PageFallback />}>
+            <ImportExportPage
+              words={words}
+              visibleWords={visibleWords}
+              selectedLibraryIds={selectedLibraryIds}
+              hasActiveLibraryFilters={hasActiveLibraryFilters}
+              exportContext={exportContext}
+              importPreview={importPreview}
+              importFeedback={importFeedback}
+              importOptions={importOptions}
+              onBackToSettings={() => setPage('settings')}
+              onExport={handleExport}
+              onImportFile={handleImportFile}
+              onImportOptionsChange={handleImportOptionsChange}
+              onImport={handleImport}
+            />
+            </Suspense>
           ) : (
             <SettingsPage
               activeSection={settingsSection}
@@ -1895,16 +3005,13 @@ function App() {
               onChange={updateSettings}
               onReset={handleResetSettings}
               onOpenImportExport={() => setPage('import-export')}
-              onBackToSettings={() => setPage('settings')}
+              onSyncExtension={() => syncExtensionWords()}
+              extensionWordCount={extensionWordCount}
               words={words}
-              importPreview={importPreview}
-              restoreArchived={restoreArchived}
-              importFeedback={importFeedback}
-              onExport={handleExport}
-              onImportFile={handleImportFile}
-              onRestoreArchivedChange={setRestoreArchived}
-              onImport={handleImport}
-              isImportExport={page === 'import-export'}
+              isSignedIn={Boolean(user)}
+              syncStatus={syncStatus}
+              onSyncNow={() => void syncNow()}
+              onOpenAuth={openAuthPage}
             />
           )}
         </div>
@@ -1924,7 +3031,22 @@ function App() {
             onDoubleClick={resetContextWidth}
           />
         )}
-        {selectedWord ? (
+        {isSessionsPage ? (
+          <SessionDetailPanel
+            session={selectedSession}
+            words={words}
+            targetLanguage={settings.targetLanguage}
+            ttsSettings={settings}
+            contextPanelOpen={contextPanelOpen}
+            isLastSession={Boolean(selectedSession && selectedSession.id === getLastSessionId(sessions))}
+            isWordInLibrary={isStudyWordInLibrary}
+            onCollapse={() => setContextPanelOpen(false)}
+            onContinue={continueSession}
+            onAbandon={abandonSession}
+            onDelete={(sessionId) => deleteSessions([sessionId])}
+            onSaveWord={saveStudyWordToLibrary}
+          />
+        ) : contextWord ? (
           <>
             <div className="context-header">
               <button
@@ -1936,28 +3058,39 @@ function App() {
                 ◧
               </button>
               <div className="context-header-actions">
-                <CopyButton value={selectedWord.word} compact />
-                <StarButton
-                  favorite={selectedWord.favorite}
-                  className="icon-button"
-                  onToggle={() => updateWord(selectedWord.id, { favorite: !selectedWord.favorite })}
-                  ariaLabel={t('aria.toggleFavorite')}
-                />
-                <button className="icon-button delete-button" onClick={() => updateWord(selectedWord.id, { archived: true })} aria-label={t('aria.deleteWord')}>
-                  <img src={trashRedIcon} alt="" width={14} height={14} />
-                </button>
+                <CopyButton value={contextWord.word} compact />
+                {!contextIsPreview && (
+                  <>
+                    <StarButton
+                      favorite={contextWord.favorite}
+                      className="icon-button"
+                      onToggle={() => updateWord(contextWord.id, { favorite: !contextWord.favorite })}
+                      ariaLabel={t('aria.toggleFavorite')}
+                    />
+                    <button className="icon-button delete-button" onClick={() => updateWord(contextWord.id, { archived: true })} aria-label={t('aria.deleteWord')}>
+                      <img src={trashRedIcon} alt="" width={14} height={14} />
+                    </button>
+                  </>
+                )}
               </div>
             </div>
             <div className="word-summary">
               <div className="word-title-row">
-                <h2>{selectedWord.word}</h2>
-                <TtsButton text={selectedWord.word} settings={settings} />
+                <h2>{contextWord.word}</h2>
+                <TtsButton text={contextWord.word} settings={settings} />
               </div>
               <div className="word-meta">
-                <span>{selectedWord.pronunciation || t('pronunciationPending')}</span>
-                <span>·</span>
-                <span>{selectedWord.partOfSpeech}</span>
-                <CefrBadge level={resolveCefrLevel(selectedWord.word, selectedWord.cefr)} />
+                {contextWord.pronunciation && (
+                  <>
+                    <span>{contextWord.pronunciation}</span>
+                    <span>·</span>
+                  </>
+                )}
+                <span>{contextWord.partOfSpeech}</span>
+                <CefrBadge level={resolveCefrLevel(contextWord.word, contextWord.cefr)} />
+                {!contextIsPreview && (
+                  <MaturityBadge level={resolveWordMaturity(adaptiveScores[contextWord.id])} compact />
+                )}
               </div>
             </div>
             <div className="tabs" role="tablist" ref={tabsRef}>
@@ -1978,8 +3111,8 @@ function App() {
                   onClick={() => selectContextTab(tab)}
                 >
                   {t(`tab.${tab}` as MessageKey)}
-                  {tab === 'examples' && <span> {selectedWord.examples.length}</span>}
-                  {tab === 'synonyms' && <span> {selectedWord.synonyms.length}</span>}
+                  {tab === 'examples' && <span> {contextWord.examples.length}</span>}
+                  {tab === 'synonyms' && <span> {contextWord.synonyms.length}</span>}
                 </button>
               ))}
             </div>
@@ -1991,68 +3124,72 @@ function App() {
               {contextTab === 'overview' && (
               <section className="detail-section">
                 <p className="section-label">{t('label.meaning')}</p>
-                <p className="meaning">{displayedMeaning(selectedWord, settings.targetLanguage)}</p>
-                {displayedDetailedMeaning(selectedWord, settings.targetLanguage) && (
+                <p className="meaning">{displayedMeaning(contextWord, settings.targetLanguage)}</p>
+                {displayedDetailedMeaning(contextWord, settings.targetLanguage) && (
                   <div className="detailed-meaning">
                     <p className="section-label">{t('label.detailedMeaning')}</p>
-                    <p className="meaning">{displayedDetailedMeaning(selectedWord, settings.targetLanguage)}</p>
+                    <p className="meaning">{displayedDetailedMeaning(contextWord, settings.targetLanguage)}</p>
                   </div>
                 )}
-                {displayedOtherMeanings(selectedWord, settings.targetLanguage).length > 0 && (
+                {displayedOtherMeanings(contextWord, settings.targetLanguage).length > 0 && (
                   <div className="other-meanings">
                     <p className="section-label">{t('label.otherMeanings')}</p>
                     <ul className="meaning-list">
-                      {displayedOtherMeanings(selectedWord, settings.targetLanguage).map((meaning) => <li key={meaning}>{meaning}</li>)}
+                      {displayedOtherMeanings(contextWord, settings.targetLanguage).map((meaning) => <li key={meaning}>{meaning}</li>)}
                     </ul>
                   </div>
                 )}
-                <p className="section-label">{t('label.tags')}</p>
-                <div className="synonym-list">
-                  {(selectedWord.tags ?? []).map((tag) => (
-                    <span key={tag}>
-                      {tag}
-                      <button className="tag-remove" onClick={() => updateWord(selectedWord.id, { tags: (selectedWord.tags ?? []).filter((currentTag) => currentTag !== tag) })}>×</button>
-                    </span>
-                  ))}
-                  {!(selectedWord.tags ?? []).length && <span className="muted-copy">{t('noTags')}</span>}
-                </div>
-                <div className="tag-input">
-                  <input
-                    value={tagInput}
-                    onChange={(event) => setTagInput(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key !== 'Enter') return
-                      event.preventDefault()
-                      const tag = tagInput.trim()
-                      if (!tag || (selectedWord.tags ?? []).includes(tag)) return
-                      updateWord(selectedWord.id, { tags: [...(selectedWord.tags ?? []), tag] })
-                      setTagInput('')
-                    }}
-                    placeholder={t('detail.addTag')}
-                  />
-                  <button className="secondary-button" onClick={() => {
-                    const tag = tagInput.trim()
-                    if (!tag || (selectedWord.tags ?? []).includes(tag)) return
-                    updateWord(selectedWord.id, { tags: [...(selectedWord.tags ?? []), tag] })
-                    setTagInput('')
-                  }}>{t('detail.add')}</button>
-                </div>
+                {!contextIsPreview && (
+                  <>
+                    <p className="section-label">{t('label.tags')}</p>
+                    <div className="synonym-list">
+                      {(contextWord.tags ?? []).map((tag) => (
+                        <span key={tag}>
+                          {tag}
+                          <button className="tag-remove" onClick={() => updateWord(contextWord.id, { tags: (contextWord.tags ?? []).filter((currentTag) => currentTag !== tag) })}>×</button>
+                        </span>
+                      ))}
+                      {!(contextWord.tags ?? []).length && <span className="muted-copy">{t('noTags')}</span>}
+                    </div>
+                    <div className="tag-input">
+                      <input
+                        value={tagInput}
+                        onChange={(event) => setTagInput(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key !== 'Enter') return
+                          event.preventDefault()
+                          const tag = tagInput.trim()
+                          if (!tag || (contextWord.tags ?? []).includes(tag)) return
+                          updateWord(contextWord.id, { tags: [...(contextWord.tags ?? []), tag] })
+                          setTagInput('')
+                        }}
+                        placeholder={t('detail.addTag')}
+                      />
+                      <button className="secondary-button" onClick={() => {
+                        const tag = tagInput.trim()
+                        if (!tag || (contextWord.tags ?? []).includes(tag)) return
+                        updateWord(contextWord.id, { tags: [...(contextWord.tags ?? []), tag] })
+                        setTagInput('')
+                      }}>{t('detail.add')}</button>
+                    </div>
+                  </>
+                )}
               </section>
               )}
               {contextTab === 'examples' && (
               <section className="detail-section">
                 <p className="section-label">{t('label.examples')}</p>
-                {selectedWord.examples.length > 0 ? (
+                {contextWord.examples.length > 0 ? (
                   <ul className="example-list">
-                    {selectedWord.examples.map((example) => (
+                    {contextWord.examples.map((example) => (
                       <li key={example}>
-                        <span>{highlightExample(example, selectedWord.word)}</span>
+                        <span>{highlightExample(example, contextWord.word)}</span>
                         <TtsButton text={example} settings={settings} compact />
                         <CopyButton value={example} compact />
                       </li>
                     ))}
                   </ul>
-                ) : needsDictionaryEnrichment(selectedWord) ? (
+                ) : needsDictionaryEnrichment(contextWord) ? (
                   <p className="muted-copy">{t('intel.loading')}</p>
                 ) : <p className="muted-copy">{t('noExamples')}</p>}
               </section>
@@ -2060,20 +3197,30 @@ function App() {
               {contextTab === 'synonyms' && (
               <section className="detail-section">
                 <p className="section-label">{t('label.synonyms')}</p>
-                {selectedWord.synonyms.length > 0 || !needsDictionaryEnrichment(selectedWord) ? (
+                {contextWord.synonyms.length > 0 || !needsDictionaryEnrichment(contextWord) ? (
                   <>
                     <div className="synonym-list">
-                      {selectedWord.synonyms.length > 0 ? selectedWord.synonyms.map((synonym) => (
-                        <button className={`synonym-button ${previewedSynonym === synonym ? 'selected' : ''}`} key={synonym} onClick={() => setPreviewedSynonym(synonym)}>
+                      {contextWord.synonyms.length > 0 ? contextWord.synonyms.map((synonym) => (
+                        <button
+                          className={`synonym-button ${previewedSynonym === synonym ? 'selected' : ''}`}
+                          key={synonym}
+                          onClick={() => {
+                            if (isExplorerPage) {
+                              selectExplorerWord(synonym)
+                              return
+                            }
+                            setPreviewedSynonym((current) => (current === synonym ? null : synonym))
+                          }}
+                        >
                           {synonym}
                         </button>
                       )) : <span className="muted-copy">{t('noSynonyms')}</span>}
                     </div>
-                    {previewedSynonym && (
+                    {previewedSynonym && !isExplorerPage && (
                       <div className="synonym-preview">
                         <div>
                           <strong>{previewedSynonym}</strong>
-                          <span>{t('relatedTo', { word: selectedWord.word })}</span>
+                          <span>{t('relatedTo', { word: contextWord.word })}</span>
                         </div>
                         <button className="text-link" onClick={() => saveSynonym(previewedSynonym)}>{t('saveToLibrary')}</button>
                       </div>
@@ -2087,13 +3234,15 @@ function App() {
               {contextTab === 'notes' && (
               <section className="detail-section note-section">
                 <p className="section-label">{t('label.notes')}</p>
-                {isEditingNote ? (
+                {contextIsPreview ? (
+                  <p className="note-copy">{t('noNotes')}</p>
+                ) : isEditingNote ? (
                   <div className="note-editor">
                     <textarea
-                      value={selectedWord.note}
-                      onChange={(event) => updateWord(selectedWord.id, { note: event.target.value })}
+                      value={contextWord.note}
+                      onChange={(event) => updateWord(contextWord.id, { note: event.target.value })}
                       placeholder={t('notePlaceholder')}
-                      aria-label={t('noteFor', { word: selectedWord.word })}
+                      aria-label={t('noteFor', { word: contextWord.word })}
                       autoFocus
                     />
                     <div className="note-actions">
@@ -2102,13 +3251,13 @@ function App() {
                   </div>
                 ) : (
                   <>
-                    <p className="note-copy">{selectedWord.note || t('noNotes')}</p>
+                    <p className="note-copy">{contextWord.note || t('noNotes')}</p>
                     <div className="note-actions">
                       <button className="text-link" onClick={() => setIsEditingNote(true)}>
-                        {selectedWord.note ? t('editNote') : t('addNote')}
+                        {contextWord.note ? t('editNote') : t('addNote')}
                       </button>
-                      {selectedWord.note && (
-                        <button className="text-link delete-link" onClick={() => updateWord(selectedWord.id, { note: '' })}>
+                      {contextWord.note && (
+                        <button className="text-link delete-link" onClick={() => updateWord(contextWord.id, { note: '' })}>
                           {t('delete')}
                         </button>
                       )}
@@ -2120,23 +3269,29 @@ function App() {
               {contextTab === 'history' && (
               <section className="detail-section">
                 <p className="section-label">{t('tab.history')}</p>
-                <p className="note-copy">{t('addedOn', { date: formatDate(selectedWord.addedAt, localeTag(settings.siteLanguage)) })}</p>
-                <p className="note-copy">{t('history.sourceLabel')}: {selectedWord.source || t('history.noSource')}</p>
-                {selectedScore ? (
+                {contextIsPreview ? (
+                  <p className="muted-copy">{t('history.noActivity')}</p>
+                ) : (
                   <>
-                    <p className="note-copy">{t('history.attempts', { count: selectedScore.attempts })}</p>
-                    {selectedScore.lastAnsweredAt && <p className="note-copy">{t('history.lastStudied', { date: formatDate(selectedScore.lastAnsweredAt, localeTag(settings.siteLanguage)) })}</p>}
-                    {selectedScore.nextReviewAt && <p className="note-copy">{t('history.nextReview', { date: formatDate(selectedScore.nextReviewAt, localeTag(settings.siteLanguage)) })}</p>}
-                  </>
-                ) : <p className="muted-copy">{t('history.noActivity')}</p>}
-                {selectedSessions.length > 0 && (
-                  <>
-                    <p className="section-label">{t('history.sessions')}</p>
-                    <ul className="meaning-list">
-                      {selectedSessions.slice(0, 6).map((session) => (
-                        <li key={session.id}>{session.title} · {formatDate(session.updatedAt, localeTag(settings.siteLanguage))}</li>
-                      ))}
-                    </ul>
+                    <p className="note-copy">{t('addedOn', { date: formatDate(contextWord.addedAt, localeTag(settings.siteLanguage)) })}</p>
+                    <p className="note-copy">{t('history.sourceLabel')}: {contextWord.source || t('history.noSource')}</p>
+                    {contextWordScore ? (
+                      <>
+                        <p className="note-copy">{t('history.attempts', { count: contextWordScore.attempts })}</p>
+                        {contextWordScore.lastAnsweredAt && <p className="note-copy">{t('history.lastStudied', { date: formatDate(contextWordScore.lastAnsweredAt, localeTag(settings.siteLanguage)) })}</p>}
+                        {contextWordScore.nextReviewAt && <p className="note-copy">{t('history.nextReview', { date: formatDate(contextWordScore.nextReviewAt, localeTag(settings.siteLanguage)) })}</p>}
+                      </>
+                    ) : <p className="muted-copy">{t('history.noActivity')}</p>}
+                    {contextWordSessions.length > 0 && (
+                      <>
+                        <p className="section-label">{t('history.sessions')}</p>
+                        <ul className="meaning-list">
+                          {contextWordSessions.slice(0, 6).map((session) => (
+                            <li key={session.id}>{session.title} · {formatDate(session.updatedAt, localeTag(settings.siteLanguage))}</li>
+                          ))}
+                        </ul>
+                      </>
+                    )}
                   </>
                 )}
               </section>
@@ -2144,19 +3299,27 @@ function App() {
               </div>
             </div>
             <div className="context-footer">
-              {isInboxPage && (selectedWord.inboxStatus === 'new' || selectedWord.inboxStatus === 'later') && (
+              {isLearningPage && !contextIsPreview && (contextWord.inboxStatus === 'new' || contextWord.inboxStatus === 'later') && (
                 <div className="inbox-decision-bar">
-                  <button className="inbox-action queue" onClick={() => decideInboxWord([selectedWord.id], 'queued')}>☷ {t('inbox.addQueue')}</button>
-                  <button className="inbox-action later" onClick={() => decideInboxWord([selectedWord.id], 'later')}>◷ {t('inbox.later')}</button>
-                  <button className="inbox-action dismiss" onClick={() => decideInboxWord([selectedWord.id], 'dismissed')}>⊘ {t('inbox.dismiss')}</button>
+                  <button className="inbox-action queue" onClick={() => decideInboxWord([contextWord.id], 'queued')}>☷ {t('inbox.addQueue')}</button>
+                  <button className="inbox-action later" onClick={() => decideInboxWord([contextWord.id], 'later')}>◷ {t('inbox.later')}</button>
+                  <button className="inbox-action dismiss" onClick={() => decideInboxWord([contextWord.id], 'dismissed')}>⊘ {t('inbox.dismiss')}</button>
                 </div>
               )}
               <div className="context-footer-meta">
                 <span>
-                  {t('addedOn', { date: formatDate(selectedWord.addedAt, localeTag(settings.siteLanguage)) })}
-                  {selectedWord.source && <span className="source-inline"><SourceLogo source={selectedWord.source} /> {selectedWord.source}</span>}
+                  {!contextIsPreview && (
+                    <>
+                      {t('addedOn', { date: formatDate(contextWord.addedAt, localeTag(settings.siteLanguage)) })}
+                      {contextWord.source && <span className="source-inline"><SourceLogo source={contextWord.source} /> {contextWord.source}</span>}
+                    </>
+                  )}
                 </span>
-                <button className="text-link" onClick={() => setPage('detail')}>{t('moreInfo')}</button>
+                {contextIsPreview ? (
+                  <button className="text-link" onClick={() => saveExplorerPreviewWord(contextWord)}>{t('saveToLibrary')}</button>
+                ) : (
+                  <button className="text-link" onClick={() => setPage('detail')}>{t('moreInfo')}</button>
+                )}
               </div>
             </div>
           </>
@@ -2180,7 +3343,39 @@ function App() {
         )}
       </aside>
 
+      {showMobileChrome && (
+        <MobileBottomNav
+          active={mobileNavActive}
+          inboxBadge={learningNavBadge}
+          onLibrary={() => {
+            setPage('library')
+            setLibraryFilter('all')
+            closeMobileDrawer()
+          }}
+          onInbox={() => {
+            setPage('learning')
+            setSelectedInboxIds([])
+            closeMobileDrawer()
+          }}
+          onStudy={() => {
+            openStudyHub()
+            closeMobileDrawer()
+          }}
+          onExplorer={() => {
+            setPage('explorer')
+            closeMobileDrawer()
+          }}
+          onMore={() => setSidebarOpen(true)}
+        />
+      )}
+
     </div>
+    <SyncConflictDialog
+      open={Boolean(pendingConflict)}
+      preview={conflictPreview}
+      onResolve={(choice) => void resolveConflict(choice)}
+    />
+    <SyncSuccessToast open={syncToastOpen} onClose={() => setSyncToastOpen(false)} />
     </I18nProvider>
   )
 }
@@ -2189,38 +3384,32 @@ type SettingsPageProps = {
   activeSection: string
   settings: UserSettings
   words: WordRecord[]
-  importPreview: ImportPreview | null
-  restoreArchived: boolean
-  importFeedback: string
-  isImportExport: boolean
+  extensionWordCount: number
   onSectionChange: (section: string) => void
   onChange: (update: Partial<UserSettings>) => void
   onReset: () => void
   onOpenImportExport: () => void
-  onBackToSettings: () => void
-  onExport: (format: 'json' | 'csv') => void
-  onImportFile: (event: ChangeEvent<HTMLInputElement>) => void
-  onRestoreArchivedChange: (restore: boolean) => void
-  onImport: () => void
+  onSyncExtension: () => Promise<void>
+  isSignedIn: boolean
+  syncStatus: SyncStatus
+  onSyncNow: () => void
+  onOpenAuth: () => void
 }
 
 function SettingsPage({
   activeSection,
   settings,
   words,
-  importPreview,
-  restoreArchived,
-  importFeedback,
-  isImportExport,
+  extensionWordCount,
   onSectionChange,
   onChange,
   onReset,
   onOpenImportExport,
-  onBackToSettings,
-  onExport,
-  onImportFile,
-  onRestoreArchivedChange,
-  onImport,
+  onSyncExtension,
+  isSignedIn,
+  syncStatus,
+  onSyncNow,
+  onOpenAuth,
 }: SettingsPageProps) {
   const t = useI18n()
   const settingsNavRef = useRef<HTMLElement>(null)
@@ -2265,6 +3454,8 @@ function SettingsPage({
 
   const sections = [
     { id: 'General', label: t('settings.general') },
+    { id: 'Learning', label: t('nav.Study') },
+    { id: 'Extension', label: t('settings.extension') },
     { id: 'Appearance', label: t('settings.appearance') },
     { id: 'Pronunciation', label: t('settings.pronunciation') },
     { id: 'Data & Storage', label: t('settings.data') },
@@ -2301,83 +3492,9 @@ function SettingsPage({
     })),
   [])
 
-  if (isImportExport) {
-    const previewCounts = {
-      new: importPreview?.items.filter((item) => item.status === 'new').length ?? 0,
-      existing: importPreview?.items.filter((item) => item.status === 'existing').length ?? 0,
-      archived: importPreview?.items.filter((item) => item.status === 'archived').length ?? 0,
-      invalid: importPreview?.items.filter((item) => item.status === 'invalid').length ?? 0,
-    }
-
-    return (
-      <section className="settings-page">
-        <div className="page-heading settings-heading">
-          <div>
-            <p className="eyebrow">{t('import.eyebrow')}</p>
-            <h1>{t('import.title')}</h1>
-            <p className="settings-description">{t('import.subtitle')}</p>
-          </div>
-        </div>
-        <div className="import-export-grid">
-          <section className="settings-card">
-            <div className="settings-card-heading">
-              <div>
-                <h2>{t('import.exportTitle')}</h2>
-                <p>{t('import.exportBody', { count: words.length })}</p>
-              </div>
-            </div>
-            <div className="export-actions">
-              <button className="add-button" onClick={() => onExport('json')}>⇩ {t('import.exportJson')}</button>
-              <button className="secondary-button" onClick={() => onExport('csv')}>⇩ {t('import.exportCsv')}</button>
-            </div>
-          </section>
-          <section className="settings-card">
-            <div className="settings-card-heading">
-              <div>
-                <h2>{t('import.importTitle')}</h2>
-                <p>{t('import.importBody')}</p>
-              </div>
-            </div>
-            <label className="file-picker">
-              <span className="file-picker-icon">⇧</span>
-              <strong>{t('import.chooseFile')}</strong>
-              <span>{t('import.chooseHint')}</span>
-              <input type="file" accept=".json,application/json" onChange={onImportFile} />
-            </label>
-            {importPreview?.error && <p className="import-error">{importPreview.error}</p>}
-            {importPreview && !importPreview.error && (
-              <div className="import-preview">
-                <div className="preview-summary">
-                  <PreviewCount label={t('import.new')} value={previewCounts.new} variant="new" />
-                  <PreviewCount label={t('import.existing')} value={previewCounts.existing} variant="existing" />
-                  <PreviewCount label={t('import.archived')} value={previewCounts.archived} variant="archived" />
-                  <PreviewCount label={t('import.invalid')} value={previewCounts.invalid} variant="invalid" />
-                </div>
-                <label className="restore-option">
-                  <input type="checkbox" checked={restoreArchived} onChange={(event) => onRestoreArchivedChange(event.target.checked)} />
-                  {t('import.restore')}
-                </label>
-                <div className="preview-list">
-                  {importPreview.items.map((item, index) => (
-                    <div className="preview-row" key={`${item.label}-${index}`}>
-                      <span className={`preview-status ${item.status}`}>{item.status === 'archived' ? t('status.archived') : item.status === 'new' ? t('import.new') : item.status === 'existing' ? t('import.existing') : t('import.invalid')}</span>
-                      <strong>{item.label}</strong>
-                      <span>{item.reason || t('import.ready')}</span>
-                    </div>
-                  ))}
-                </div>
-                <button className="add-button import-button" onClick={onImport} disabled={!previewCounts.new && !previewCounts.archived}>
-                  {t('import.submit')}
-                </button>
-              </div>
-            )}
-            {importFeedback && <p className="import-success">{importFeedback}</p>}
-          </section>
-        </div>
-        <button className="secondary-button back-settings-button" onClick={onBackToSettings}>← {t('import.back')}</button>
-      </section>
-    )
-  }
+  const dailyGoalMenuOptions = useMemo<FilterMenuOption[]>(() =>
+    dailyGoalOptions.map((goal) => ({ value: String(goal), label: String(goal) })),
+  [])
 
   return (
     <section className="settings-page">
@@ -2411,7 +3528,7 @@ function SettingsPage({
               onFocus={(event) => showSettingsNavPill(event.currentTarget)}
               onClick={() => onSectionChange(section.id)}
             >
-              <span className="settings-nav-icon" aria-hidden="true">{section.id === 'General' ? '⚙' : section.id === 'Appearance' ? '◐' : section.id === 'Pronunciation' ? '◖' : '▣'}</span>
+              <span className="settings-nav-icon" aria-hidden="true">{section.id === 'General' ? '⚙' : section.id === 'Learning' ? '◆' : section.id === 'Extension' ? '⧉' : section.id === 'Appearance' ? '◐' : section.id === 'Pronunciation' ? '◖' : '▣'}</span>
               {section.label}
             </button>
           ))}
@@ -2468,6 +3585,47 @@ function SettingsPage({
                   onOpenMenuIdChange={setOpenSettingsMenuId}
                 />
               </SettingRow>
+            </section>
+          )}
+
+          {activeSection === 'Learning' && (
+            <section className="settings-card">
+              <div className="settings-card-heading">
+                <div>
+                  <h2>{t('nav.Study')}</h2>
+                  <p>{t('settings.dailyGoalHint')}</p>
+                </div>
+                <span className="save-indicator">{t('settings.saved')}</span>
+              </div>
+              <SettingRow label={t('settings.dailyGoal')} description={t('settings.dailyGoalHint')}>
+                <FilterMenu
+                  menuId="settings-daily-goal"
+                  variant="settings"
+                  label={t('settings.dailyGoal')}
+                  value={String(settings.dailyGoalWords)}
+                  defaultValue={String(settings.dailyGoalWords)}
+                  options={dailyGoalMenuOptions}
+                  onChange={(value) => onChange({ dailyGoalWords: Number(value) })}
+                  ariaLabel={t('settings.dailyGoal')}
+                  openMenuId={openSettingsMenuId}
+                  onOpenMenuIdChange={setOpenSettingsMenuId}
+                />
+              </SettingRow>
+              <SettingRow label={t('settings.shortcutsTitle')} description={t('settings.shortcutsBody')}>
+                <p className="muted-copy">{t('settings.shortcutsBody')}</p>
+              </SettingRow>
+            </section>
+          )}
+
+          {activeSection === 'Extension' && (
+            <section className="settings-card">
+              <div className="settings-card-heading">
+                <div>
+                  <h2>{t('settings.extension')}</h2>
+                  <p>{t('settings.extensionBlurb')}</p>
+                </div>
+              </div>
+              <ExtensionOnboardingPanel onSync={onSyncExtension} extensionWordCount={extensionWordCount} />
             </section>
           )}
 
@@ -2563,6 +3721,43 @@ function SettingsPage({
               <SettingRow label={t('settings.importExport')} description={t('settings.importExportHint')}>
                 <button className="secondary-button" onClick={onOpenImportExport}>{t('settings.openArea')}</button>
               </SettingRow>
+              <SettingRow label={t('settings.syncTitle')} description={t('settings.syncBody')}>
+                {isSignedIn ? (
+                  <div className="sync-settings">
+                    <p className="muted-copy">
+                      {syncStatus.state === 'syncing'
+                        ? t('sync.syncing')
+                        : syncStatus.state === 'offline'
+                          ? t('sync.offline')
+                          : syncStatus.error
+                            ? t('sync.errorDetail', { error: syncStatus.error })
+                            : syncStatus.lastSyncedAt
+                              ? t('sync.lastSynced', {
+                                  time: new Intl.DateTimeFormat(localeTag(settings.siteLanguage), {
+                                    dateStyle: 'short',
+                                    timeStyle: 'short',
+                                  }).format(new Date(syncStatus.lastSyncedAt)),
+                                })
+                              : t('sync.never')}
+                    </p>
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      onClick={onSyncNow}
+                      disabled={syncStatus.state === 'syncing' || syncStatus.state === 'offline'}
+                    >
+                      {t('sync.now')}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="sync-settings">
+                    <p className="muted-copy">{t('settings.syncGuest')}</p>
+                    <button className="primary-button" type="button" onClick={onOpenAuth}>
+                      {t('auth.signInToSync')}
+                    </button>
+                  </div>
+                )}
+              </SettingRow>
               <div className="danger-row">
                 <div>
                   <strong>{t('settings.reset')}</strong>
@@ -2578,6 +3773,15 @@ function SettingsPage({
   )
 }
 
+const STUDY_VERDICT_MS = 420
+const STUDY_VERDICT_WRONG_MS = 600
+const STUDY_HOLD_MS = 260
+const STUDY_CARD_EXIT_MS = 220
+const STUDY_CARD_ENTER_MS = 300
+
+type StudyVerdictTone = 'correct' | 'wrong' | 'pass'
+type StudyCardPhase = 'enter' | 'idle' | 'exit'
+
 type StudyPageProps = {
   session?: StudySession
   resumeSessions: StudySession[]
@@ -2588,7 +3792,11 @@ type StudyPageProps = {
   availableCount: number
   availableTags: string[]
   selectedTag: string
+  selectedCefrLevels: CefrLevel[]
+  studyStarting: boolean
   selectedMode: StudyMode
+  listeningKind: ListeningKind
+  listeningDifficulty: ListeningDifficulty
   selectedSize: number
   selectedPool: PresetPool
   startError: string
@@ -2596,21 +3804,56 @@ type StudyPageProps = {
   ttsSettings: UserSettings
   onStart: (mode?: StudyMode, size?: number) => void
   onModeChange: (mode: StudyMode) => void
+  onListeningKindChange: (kind: ListeningKind) => void
+  onListeningDifficultyChange: (difficulty: ListeningDifficulty) => void
+  onVolumeChange: (volume: number) => void
   onSizeChange: (size: number) => void
   onPoolChange: (pool: PresetPool) => void
   onTagChange: (tag: string) => void
+  onCefrLevelToggle: (level: CefrLevel) => void
   onCreatePreset: () => void
   onRenamePreset: (preset: StudyPreset) => void
   onDuplicatePreset: (preset: StudyPreset) => void
   onDeletePreset: (id: string) => void
   onStartPreset: (preset: StudyPreset) => void
   onAnswer: (correct: boolean, exercise?: ExerciseType) => void
+  onSrsAnswer: (rating: SrsRating, exercise?: ExerciseType) => void
   onAnswerMatchRound: (correct?: boolean) => void
   onAbandon: () => void
   onBackToHub: () => void
   onContinueResume: (sessionId: string) => void
   onAbandonResume: (sessionId: string) => void
   onOpenSessions: () => void
+  isStudyWordSaved: (word: WordRecord) => boolean
+  onSaveStudyWord: (word: WordRecord) => void
+}
+
+type StudyWordHeaderProps = {
+  word: WordRecord
+  ttsSettings: UserSettings
+  isSaved: boolean
+  onSave: () => void
+  showSaveButton?: boolean
+}
+
+function StudyWordHeader({ word, ttsSettings, isSaved, onSave, showSaveButton = true }: StudyWordHeaderProps) {
+  const t = useI18n()
+  return (
+    <div className="question-word">
+      <h2>{word.word}</h2>
+      <TtsButton text={word.word} settings={ttsSettings} />
+      {showSaveButton && (
+        <button
+          type="button"
+          className={`study-save-word add-button${isSaved ? ' is-saved' : ''}`}
+          onClick={onSave}
+          disabled={isSaved}
+        >
+          {isSaved ? t('explorer.saved') : t('saveToLibrary')}
+        </button>
+      )}
+    </div>
+  )
 }
 
 type TranslatorPageProps = {
@@ -2672,23 +3915,20 @@ function TranslatorPage({
         <article className="translator-card">
           <div className="translator-card-header">
             <span>{t(languageLabelKey(sourceLanguage))}</span>
-            {input && (
-              <div className="translator-card-actions">
-                {canSaveWord && (
-                  <button
-                    type="button"
-                    className="copy-icon-button translator-save-icon-button"
-                    onClick={onSaveWord}
-                    aria-label={t('translator.saveWord')}
-                    title={t('translator.saveHint')}
-                  >
-                    <img src={addIcon} alt="" width={15} height={15} className="copy-asset-icon translator-add-icon" />
-                  </button>
-                )}
-                <TtsButton text={input} settings={ttsSettings} language={sourceLanguage} compact />
-                <CopyButton value={input} compact />
-              </div>
-            )}
+            <div className="translator-card-actions">
+              <button
+                type="button"
+                className="copy-icon-button translator-save-icon-button"
+                onClick={onSaveWord}
+                disabled={!canSaveWord}
+                aria-label={t('translator.saveWord')}
+                title={t('translator.saveHint')}
+              >
+                <img src={addIcon} alt="" width={15} height={15} className="copy-asset-icon translator-add-icon" />
+              </button>
+              <TtsButton text={input} settings={ttsSettings} language={sourceLanguage} compact />
+              <CopyButton value={input} compact />
+            </div>
           </div>
           <textarea value={input} onChange={(event) => onInputChange(event.target.value)} placeholder={t('translator.placeholder')} aria-label={t('translator.ariaInput')} />
           <span className="character-count">{t('translator.characters', { count: input.length })}</span>
@@ -2696,12 +3936,10 @@ function TranslatorPage({
         <article className="translator-card translation-card">
           <div className="translator-card-header">
             <span>{t(languageLabelKey(targetLanguage))}</span>
-            {translation && (
-              <div className="translator-card-actions">
-                <TtsButton text={translation} settings={ttsSettings} language={targetLanguage} compact />
-                <CopyButton value={translation} compact />
-              </div>
-            )}
+            <div className="translator-card-actions">
+              <TtsButton text={translation} settings={ttsSettings} language={targetLanguage} compact />
+              <CopyButton value={translation} compact />
+            </div>
           </div>
           <div className="translation-result" aria-live="polite">
             {loading ? <span className="translation-placeholder">{t('translator.translating')}</span> : translation || <span className="translation-placeholder">{error || t('translator.placeholderResult')}</span>}
@@ -2730,34 +3968,49 @@ type WordDetailPageProps = {
   onUpdate: (update: Partial<WordRecord>) => void
 }
 
+type ExplorerMode = 'browse' | 'random' | 'packs' | 'reading'
+
+type ExplorerRandomHistoryEntry = {
+  catalogEntry: CatalogEntry
+  meaning: string
+}
+
+type ExplorerRandomSession = {
+  level: CefrLevel
+  history: ExplorerRandomHistoryEntry[]
+  historyIndex: number
+}
+
 type ExplorerPageProps = {
   query: string
-  entry?: ExplorerEntry
-  savedWord?: WordRecord
   savedWords: WordRecord[]
   entries: ExplorerEntry[]
   settings: UserSettings
+  mode: ExplorerMode
+  onModeChange: (mode: ExplorerMode) => void
+  randomSession: ExplorerRandomSession
+  onRandomSessionChange: React.Dispatch<React.SetStateAction<ExplorerRandomSession>>
   onQueryChange: (query: string) => void
   onSelectWord: (word: string) => void
+  onContextWord: (word: string) => void
   onSave: (entry: ExplorerEntry) => void
+  onUnsave: (word: string) => void
+  onAddReadingWord: (word: string) => void
+  onAddPackWords: (words: string[], source: string, cefr?: CefrLevel) => void
 }
 
 type ExplorerSavedFilter = 'all' | 'saved' | 'unsaved'
 type ExplorerSort = 'az' | 'za' | 'mix'
 type ExplorerCefrFilter = 'all' | CefrLevel
+type ExplorerLengthFilter = 'all' | '1-4' | '5-7' | '8-11' | '12+'
 
-function shuffleCatalogWords(words: string[], seed: number) {
-  const result = [...words]
-  let state = seed || 1
-  const next = () => {
-    state = (state * 1664525 + 1013904223) >>> 0
-    return state / 0x100000000
-  }
-  for (let index = result.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(next() * (index + 1))
-    ;[result[index], result[swapIndex]] = [result[swapIndex], result[index]]
-  }
-  return result
+function matchesExplorerLengthFilter(word: string, filter: ExplorerLengthFilter) {
+  if (filter === 'all') return true
+  const length = word.length
+  if (filter === '1-4') return length >= 1 && length <= 4
+  if (filter === '5-7') return length >= 5 && length <= 7
+  if (filter === '8-11') return length >= 8 && length <= 11
+  return length >= 12
 }
 
 function shuffleCatalogWords(words: string[], seed: number) {
@@ -2774,16 +4027,217 @@ function shuffleCatalogWords(words: string[], seed: number) {
   return result
 }
 
-function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, onQueryChange, onSelectWord, onSave }: ExplorerPageProps) {
+type ExplorerRandomWordProps = {
+  settings: UserSettings
+  savedWordByKey: Map<string, WordRecord>
+  resolveCatalogMeaning: (word: string) => string
+  session: ExplorerRandomSession
+  onSessionChange: React.Dispatch<React.SetStateAction<ExplorerRandomSession>>
+  onContextWord: (word: string) => void
+  onSave: (entry: ExplorerEntry) => void
+  onUnsave: (word: string) => void
+  variant?: 'compact' | 'focus'
+}
+
+function ExplorerRandomWord({
+  settings,
+  savedWordByKey,
+  resolveCatalogMeaning,
+  session,
+  onSessionChange,
+  onContextWord,
+  onSave,
+  onUnsave,
+  variant = 'compact',
+}: ExplorerRandomWordProps) {
   const t = useI18n()
-  const [localizedMeaning, setLocalizedMeaning] = useState(entry?.meaning ?? '')
-  const [lookupEntry, setLookupEntry] = useState<ExplorerEntry | null>(null)
-  const [lookupLoading, setLookupLoading] = useState(false)
-  const [lookupError, setLookupError] = useState('')
+  const { level, history, historyIndex } = session
+  const [loading, setLoading] = useState(session.history.length === 0)
+  const [error, setError] = useState('')
+  const requestRef = useRef(0)
+  const current = history[historyIndex]
+  const word = current?.catalogEntry.word ?? ''
+  const isSaved = Boolean(word && savedWordByKey.get(word.toLocaleLowerCase()) && !savedWordByKey.get(word.toLocaleLowerCase())?.archived)
+
+  const resolveMeaning = useCallback(async (entry: CatalogEntry, signal: AbortSignal) => {
+    const cached = resolveCatalogMeaning(entry.word)
+    const fallback = formatMeaningText(entry.word, settings.targetLanguage)
+    if (cached && cached !== fallback) return cached
+
+    const source = entry.meaning?.trim() || entry.word
+    if (settings.targetLanguage === 'English') return formatMeaningText(source, 'English')
+
+    return formatMeaningText(await translateText({
+      text: source,
+      sourceLanguage: 'English',
+      targetLanguage: settings.targetLanguage,
+      signal,
+    }), settings.targetLanguage)
+  }, [resolveCatalogMeaning, settings.targetLanguage])
+
+  const loadRandom = useCallback(async (selectedLevel: CefrLevel | 'all', syncContext = false) => {
+    const requestId = ++requestRef.current
+    const controller = new AbortController()
+    setLoading(true)
+    setError('')
+
+    try {
+      const entry = await pickRandomCatalogEntry(selectedLevel, word)
+      if (!entry || requestId !== requestRef.current) {
+        if (!entry && requestId === requestRef.current) setError(t('explorer.randomError'))
+        return
+      }
+
+      const meaning = await resolveMeaning(entry, controller.signal)
+      if (requestId !== requestRef.current) return
+
+      const nextEntry = { catalogEntry: entry, meaning }
+      onSessionChange((prev) => {
+        const retained = prev.history.slice(0, prev.historyIndex + 1)
+        const next = [...retained, nextEntry]
+        return { ...prev, history: next, historyIndex: next.length - 1 }
+      })
+      if (syncContext) onContextWord(entry.word)
+    } catch {
+      if (requestId === requestRef.current) setError(t('explorer.randomError'))
+    } finally {
+      if (requestId === requestRef.current) setLoading(false)
+    }
+  }, [historyIndex, onContextWord, onSessionChange, resolveMeaning, t, word])
+
+  const loadRandomRef = useRef(loadRandom)
+  loadRandomRef.current = loadRandom
+
+  const restoreOnMountRef = useRef(session.history.length > 0)
+
+  useEffect(() => {
+    if (restoreOnMountRef.current) {
+      restoreOnMountRef.current = false
+      setLoading(false)
+      const item = session.history[session.historyIndex]
+      if (item) onContextWord(item.catalogEntry.word)
+      return
+    }
+    void loadRandomRef.current(level)
+    return () => {
+      requestRef.current += 1
+    }
+  }, [level])
+
+  function showHistory(index: number) {
+    const item = history[index]
+    if (!item) return
+    onSessionChange((prev) => ({ ...prev, historyIndex: index }))
+    setError('')
+    onContextWord(item.catalogEntry.word)
+  }
+
+  function toggleSave() {
+    if (!word) return
+    if (isSaved) {
+      onUnsave(word)
+      return
+    }
+    if (!current) return
+    onSave({
+      word: current.catalogEntry.word,
+      pronunciation: current.catalogEntry.phonetic ?? '',
+      partOfSpeech: 'word',
+      meaning: current.meaning || current.catalogEntry.meaning || current.catalogEntry.word,
+      examples: [],
+      synonyms: [],
+    })
+  }
+
+  return (
+    <aside className={`explorer-random-panel explorer-random-panel--${variant}`} aria-label={t('explorer.randomTitle')}>
+      <article className="explorer-random-card">
+        <button
+          type="button"
+          className="explorer-random-nav explorer-random-nav--prev"
+          onClick={() => showHistory(historyIndex - 1)}
+          disabled={historyIndex <= 0}
+          aria-label={t('explorer.randomPrev')}
+        >
+          <ChevronLeft aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="explorer-random-nav explorer-random-nav--next"
+          onClick={() => showHistory(historyIndex + 1)}
+          disabled={historyIndex < 0 || historyIndex >= history.length - 1}
+          aria-label={t('explorer.randomNext')}
+        >
+          <ChevronRight aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="explorer-random-copy"
+          onClick={() => word && onContextWord(word)}
+          disabled={!word}
+        >
+          <strong>{loading && !word ? t('explorer.randomLoading') : word || '—'}</strong>
+          <span>{error || current?.meaning || ''}</span>
+        </button>
+        <div className="explorer-random-actions">
+          <TtsButton text={word} settings={settings} compact disabled={!word} />
+          <button
+            type="button"
+            className={`explorer-random-action${isSaved ? ' is-saved' : ''}`}
+            onClick={toggleSave}
+            disabled={!word}
+            aria-label={isSaved ? t('explorer.removeFromLibrary') : t('saveToLibrary')}
+            title={isSaved ? t('explorer.removeFromLibrary') : t('saveToLibrary')}
+          >
+            <img src={addIcon} alt="" width={15} height={15} className="copy-asset-icon explorer-add-icon" />
+          </button>
+          <button
+            type="button"
+            className="explorer-random-action"
+            onClick={() => { void loadRandom('all', true) }}
+            disabled={loading}
+            aria-label={t('explorer.randomAll')}
+            title={t('explorer.randomAll')}
+          >
+            <Shuffle aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="explorer-random-action explorer-random-action--accent"
+            onClick={() => { void loadRandom(level, true) }}
+            disabled={loading}
+            aria-label={t('explorer.newWord')}
+            title={t('explorer.newWord')}
+          >
+            <Sparkles aria-hidden="true" />
+          </button>
+        </div>
+      </article>
+      <p className="explorer-random-label">{t('explorer.randomTitle')}</p>
+      <div className="explorer-random-levels" role="group" aria-label={t('filter.cefr')}>
+        {CEFR_LEVELS.map((cefrLevel) => (
+          <button
+            key={cefrLevel}
+            type="button"
+            className={`explorer-random-level${level === cefrLevel ? ' is-active' : ''}`}
+            onClick={() => onSessionChange((prev) => ({ ...prev, level: cefrLevel }))}
+          >
+            {cefrLevel}
+          </button>
+        ))}
+      </div>
+    </aside>
+  )
+}
+
+function ExplorerPage({ query, savedWords, entries, settings, mode, onModeChange, randomSession, onRandomSessionChange, onQueryChange, onSelectWord, onContextWord, onSave, onUnsave, onAddReadingWord, onAddPackWords }: ExplorerPageProps) {
+  const t = useI18n()
   const [catalog, setCatalog] = useState<string[]>(() => getExplorerFeed()?.words ?? [])
+  const [catalogLoading, setCatalogLoading] = useState(() => !(getExplorerFeed()?.words.length))
   const [catalogSaved, setCatalogSaved] = useState<ExplorerSavedFilter>('all')
   const [catalogSort, setCatalogSort] = useState<ExplorerSort>('mix')
   const [catalogCefr, setCatalogCefr] = useState<ExplorerCefrFilter>('all')
+  const [catalogLength, setCatalogLength] = useState<ExplorerLengthFilter>('all')
   const [mixSeed, setMixSeed] = useState(1)
   const [catalogMenuId, setCatalogMenuId] = useState<string | null>(null)
   const [catalogMeanings, setCatalogMeanings] = useState<Record<string, string>>(() => getExplorerFeed()?.meanings ?? {})
@@ -2808,10 +4262,10 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
     const saved = savedWordByKey.get(key)
     if (saved) return displayedMeaning(saved, settings.targetLanguage)
     const featured = featuredByKey.get(key)
-    if (featured) return featured.meaning
+    if (featured) return formatMeaningText(featured.meaning, settings.targetLanguage)
     const packaged = getCatalogEntry(word)?.meaning
-    if (packaged) return packaged
-    return catalogMeanings[key] || ''
+    if (packaged) return formatMeaningText(packaged, settings.targetLanguage)
+    return formatMeaningText(catalogMeanings[key] || '', settings.targetLanguage)
   }, [catalogMeanings, featuredByKey, savedWordByKey, settings.targetLanguage])
 
   const filteredCatalog = useMemo(() => {
@@ -2821,20 +4275,17 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
       const matchesSaved = catalogSaved === 'all' || (catalogSaved === 'saved' ? isSaved : !isSaved)
       if (!matchesSaved) return false
       if (catalogCefr !== 'all' && resolveCefrLevel(word) !== catalogCefr) return false
+      if (!matchesExplorerLengthFilter(word, catalogLength)) return false
       return true
     })
 
     if (catalogSort === 'mix') return shuffleCatalogWords(filtered, mixSeed)
     if (catalogSort === 'za') return [...filtered].sort((left, right) => right.localeCompare(left))
     return [...filtered].sort((left, right) => left.localeCompare(right))
-  }, [catalog, catalogCefr, catalogSaved, catalogSort, mixSeed, savedKeys])
+  }, [catalog, catalogCefr, catalogLength, catalogSaved, catalogSort, mixSeed, savedKeys])
 
   const visibleCatalog = filteredCatalog
-  const hasCatalogFilters = catalogSaved !== 'all' || catalogSort !== 'mix' || catalogCefr !== 'all'
-  const featuredSuggestions = useMemo(() => {
-    if (!normalizedQuery) return entries
-    return entries.filter((candidate) => candidate.word.toLocaleLowerCase().includes(normalizedQuery))
-  }, [entries, normalizedQuery])
+  const hasCatalogFilters = catalogSaved !== 'all' || catalogSort !== 'mix' || catalogCefr !== 'all' || catalogLength !== 'all'
 
   const savedOptions = useMemo<FilterMenuOption[]>(() => [
     { value: 'all', label: t('filter.all') },
@@ -2858,10 +4309,18 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
     { value: 'C2', label: 'C2' },
   ], [t])
 
+  const lengthOptions = useMemo<FilterMenuOption[]>(() => [
+    { value: 'all', label: t('filter.all') },
+    { value: '1-4', label: t('explorer.length.1-4') },
+    { value: '5-7', label: t('explorer.length.5-7') },
+    { value: '8-11', label: t('explorer.length.8-11') },
+    { value: '12+', label: t('explorer.length.12+') },
+  ], [t])
+
   useEffect(() => {
     if (catalogSort !== 'mix') return
     setMixSeed((seed) => seed + 1)
-  }, [catalogSort, catalogSaved, catalogCefr])
+  }, [catalogSort, catalogSaved, catalogCefr, catalogLength])
 
   useEffect(() => {
     let cancelled = false
@@ -2871,6 +4330,9 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
       setCatalog(existing.words)
       setCatalogMeanings((current) => ({ ...existing.meanings, ...current }))
       setCatalogTotal(getCatalogSize() || existing.words.length)
+      setCatalogLoading(false)
+    } else if (!existing?.words.length) {
+      setCatalogLoading(true)
     }
 
     void ensureExplorerFeed({ targetLanguage: settings.targetLanguage })
@@ -2880,16 +4342,25 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
           setCatalog(feed.words)
           setCatalogMeanings((current) => ({ ...feed.meanings, ...current }))
           setCatalogTotal(getCatalogSize() || feed.words.length)
+          setCatalogLoading(false)
         })
       })
       .catch(() => {
         if (cancelled) return
-        void loadWordCatalog()
-          .then((words) => {
-            if (!cancelled) startTransition(() => setCatalog(words.slice(0, 53)))
+        void pickExplorerBatch(Date.now())
+          .then((entries) => {
+            if (!cancelled) {
+              startTransition(() => {
+                setCatalog(entries.map((entry) => entry.word))
+                setCatalogLoading(false)
+              })
+            }
           })
           .catch(() => {
-            if (!cancelled) setCatalog([])
+            if (!cancelled) {
+              setCatalog([])
+              setCatalogLoading(false)
+            }
           })
       })
 
@@ -2900,6 +4371,7 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
 
   async function refreshCatalog() {
     setCatalogRefreshing(true)
+    setCatalogLoading(true)
     try {
       const feed = await ensureExplorerFeed({
         targetLanguage: settings.targetLanguage,
@@ -2909,8 +4381,17 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
       setCatalogMeanings((current) => ({ ...feed.meanings, ...current }))
       setCatalogTotal(getCatalogSize() || feed.words.length)
       setMixSeed((seed) => seed + 1)
+    } catch {
+      try {
+        const entries = await pickExplorerBatch(Date.now())
+        setCatalog(entries.map((entry) => entry.word))
+        setMixSeed((seed) => seed + 1)
+      } catch {
+        setCatalog([])
+      }
     } finally {
       setCatalogRefreshing(false)
+      setCatalogLoading(false)
     }
   }
 
@@ -2954,9 +4435,9 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
                 signal: controller.signal,
               })
             if (controller.signal.aborted) return
-            nextMeanings[key] = meaning
+            nextMeanings[key] = formatMeaningText(meaning, settings.targetLanguage)
           } catch {
-            if (!controller.signal.aborted) nextMeanings[key] = word
+            if (!controller.signal.aborted) nextMeanings[key] = formatMeaningText(word, settings.targetLanguage)
           }
         }))
       }
@@ -2980,148 +4461,70 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
     })
   }
 
-  useEffect(() => {
-    if (!entry) {
-      setLocalizedMeaning('')
-      return
-    }
-
-    if (settings.targetLanguage === 'English') {
-      setLocalizedMeaning(entry.meaning)
-      return
-    }
-
-    const controller = new AbortController()
-    setLocalizedMeaning(entry.meaning)
-    void translateText({
-      text: entry.meaning,
-      sourceLanguage: 'English',
-      targetLanguage: settings.targetLanguage,
-      signal: controller.signal,
-    }).then(setLocalizedMeaning).catch(() => {
-      if (!controller.signal.aborted) setLocalizedMeaning(entry.meaning)
-    })
-
-    return () => controller.abort()
-  }, [entry, settings.targetLanguage])
-
-  useEffect(() => {
-    if (entry || !normalizedQuery || normalizedQuery.split(/\s+/).length > 1) {
-      setLookupEntry(null)
-      setLookupError('')
-      setLookupLoading(false)
-      return
-    }
-
-    if (entries.some((candidate) => candidate.word.toLocaleLowerCase() === normalizedQuery)) {
-      setLookupEntry(null)
-      setLookupError('')
-      setLookupLoading(false)
-      return
-    }
-
-    const controller = new AbortController()
-    setLookupLoading(true)
-    setLookupError('')
-
-    void (async () => {
-      try {
-        const intel = await fetchWordIntelligence(normalizedQuery, controller.signal)
-        if (controller.signal.aborted) return
-
-        if (!intel) {
-          setLookupEntry(null)
-          setLookupError(t('explorer.notFound'))
-          return
-        }
-
-        let meaning = intel.detailedMeaning || normalizedQuery
-        if (settings.targetLanguage !== 'English') {
-          meaning = await translateText({
-            text: meaning,
-            sourceLanguage: 'English',
-            targetLanguage: settings.targetLanguage,
-            signal: controller.signal,
-          })
-        }
-
-        if (controller.signal.aborted) return
-
-        setLookupEntry({
-          word: normalizedQuery,
-          pronunciation: intel.pronunciation,
-          partOfSpeech: intel.partOfSpeech || 'word',
-          meaning,
-          examples: intel.examples,
-          synonyms: intel.synonyms,
-        })
-        setLookupError('')
-      } catch {
-        if (!controller.signal.aborted) {
-          setLookupEntry(null)
-          setLookupError(t('explorer.notFound'))
-        }
-      } finally {
-        if (!controller.signal.aborted) setLookupLoading(false)
-      }
-    })()
-
-    return () => controller.abort()
-  }, [entries, normalizedQuery, entry, settings.targetLanguage, t])
-
-  const activeEntry = entry ?? lookupEntry
-
   return (
     <section className="explorer-page">
       <div className="page-heading">
         <div>
           <p className="eyebrow">{t('explorer.eyebrow')}</p>
           <h1>{t('explorer.title')}</h1>
-          <p className="settings-description">{t('explorer.subtitle')}</p>
+          <p className="settings-description">{mode === 'random' ? t('explorer.randomSubtitle') : mode === 'packs' ? t('packs.businessVerbsDesc') : mode === 'reading' ? t('reading.emptyHint') : t('explorer.subtitle')}</p>
         </div>
       </div>
-      <label className="explorer-search">
-        <span aria-hidden="true">⌕</span>
-        <input value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder={t('explorer.search')} aria-label={t('explorer.search')} />
-        {query && <button onClick={() => onQueryChange('')} aria-label={t('explorer.clear')}>×</button>}
-      </label>
-      {lookupLoading && !entry && normalizedQuery ? (
-        <article className="explorer-result">
-          <p className="meaning">{t('explorer.randomLoading')}</p>
-        </article>
-      ) : activeEntry ? (
-        <article className="explorer-result">
-          <div className="explorer-result-heading">
-            <div>
-              <p className="eyebrow">{t('explorer.result')}</p>
-              <div className="detail-title-row">
-                <h2>{activeEntry.word}</h2>
-                <TtsButton text={activeEntry.word} settings={settings} />
-              </div>
-              <div className="word-meta"><span>{activeEntry.pronunciation || t('pronunciationPending')}</span><span>·</span><span>{activeEntry.partOfSpeech}</span><CefrBadge level={resolveCefrLevel(activeEntry.word, savedWord?.cefr)} /></div>
-            </div>
-            <button className={`add-button ${savedWord?.archived ? 'restore-button' : ''}`} onClick={() => onSave(activeEntry)}>
-              {savedWord ? savedWord.archived ? t('explorer.restore') : t('explorer.saved') : t('saveToLibrary')}
-            </button>
-          </div>
-          <div className="explorer-sections">
-            <section><p className="section-label">{t('label.meaning')}</p><p className="meaning">{entry ? (localizedMeaning || activeEntry.meaning) : activeEntry.meaning}</p></section>
-            {activeEntry.examples.length > 0 && (
-              <section><p className="section-label">{t('label.examples')}</p><ul className="example-list">{activeEntry.examples.map((example) => <li key={example}><span>{example}</span><TtsButton text={example} settings={settings} compact /><CopyButton value={example} compact /></li>)}</ul></section>
-            )}
-            {activeEntry.synonyms.length > 0 && (
-              <section><p className="section-label">{t('label.synonyms')}</p><div className="synonym-list">{activeEntry.synonyms.map((synonym) => <button className="synonym-button" key={synonym} onClick={() => onSelectWord(synonym)}>{synonym}</button>)}</div></section>
-            )}
-          </div>
-        </article>
-      ) : normalizedQuery && lookupError ? (
-        <div className="explorer-empty explorer-catalog-empty">
-          <h2>{t('explorer.notFound')}</h2>
-          <p>{t('explorer.tryWords')}{featuredSuggestions.map((suggestion) => <button className="text-link" key={suggestion.word} onClick={() => onSelectWord(suggestion.word)}>{suggestion.word}</button>)}</p>
-        </div>
-      ) : null}
+      <div className="explorer-tabs" role="tablist" aria-label={t('explorer.title')}>
+        <button
+          type="button"
+          role="tab"
+          className={mode === 'browse' ? 'active' : ''}
+          aria-selected={mode === 'browse'}
+          onClick={() => onModeChange('browse')}
+        >
+          {t('explorer.tabBrowse')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          className={mode === 'random' ? 'active' : ''}
+          aria-selected={mode === 'random'}
+          onClick={() => onModeChange('random')}
+        >
+          {t('explorer.tabRandom')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          className={mode === 'packs' ? 'active' : ''}
+          aria-selected={mode === 'packs'}
+          onClick={() => onModeChange('packs')}
+        >
+          {t('explorer.tabPacks')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          className={mode === 'reading' ? 'active' : ''}
+          aria-selected={mode === 'reading'}
+          onClick={() => onModeChange('reading')}
+        >
+          {t('explorer.tabReading')}
+        </button>
+      </div>
 
-      <div className="explorer-catalog">
+      {mode === 'packs' ? (
+        <ThematicPacksPanel
+          savedWordKeys={new Set(savedWords.map((word) => word.word.toLocaleLowerCase()))}
+          onAddPack={(words, title, cefr) => onAddPackWords(words, title, cefr)}
+        />
+      ) : mode === 'reading' ? (
+        <ReadingModePanel knownWords={savedWords} onAddWord={onAddReadingWord} />
+      ) : mode === 'browse' ? (
+        <>
+          <label className="explorer-search">
+            <span aria-hidden="true">⌕</span>
+            <input value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder={t('explorer.search')} aria-label={t('explorer.search')} />
+            {query && <button onClick={() => onQueryChange('')} aria-label={t('explorer.clear')}>×</button>}
+          </label>
+
+          <div className="explorer-catalog">
         <div className="explorer-catalog-heading">
           <p className="section-label">{t('explorer.catalog')}</p>
           <div className="explorer-catalog-heading-actions">
@@ -3143,6 +4546,7 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
               setCatalogSaved('all')
               setCatalogSort('mix')
               setCatalogCefr('all')
+              setCatalogLength('all')
             }}>◎ {t('filter.all')}</button>
             <FilterMenu
               menuId="explorer-saved"
@@ -3167,6 +4571,17 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
               onOpenMenuIdChange={setCatalogMenuId}
             />
             <FilterMenu
+              menuId="explorer-length"
+              label={t('filter.length')}
+              value={catalogLength}
+              defaultValue="all"
+              options={lengthOptions}
+              onChange={(value) => setCatalogLength(value as ExplorerLengthFilter)}
+              ariaLabel={t('aria.filterLength')}
+              openMenuId={catalogMenuId}
+              onOpenMenuIdChange={setCatalogMenuId}
+            />
+            <FilterMenu
               menuId="explorer-sort"
               label={t('filter.order')}
               value={catalogSort}
@@ -3186,6 +4601,7 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
                 setCatalogSaved('all')
                 setCatalogSort('mix')
                 setCatalogCefr('all')
+                setCatalogLength('all')
               }}>{t('clearAll')}</button>
             )}
           </div>
@@ -3201,29 +4617,78 @@ function ExplorerPage({ query, entry, savedWord, savedWords, entries, settings, 
                 <div
                   className={`explorer-catalog-row ${isActive ? 'selected' : ''}`}
                   key={word}
+                  onClick={() => onSelectWord(word)}
+                  title={meaning ? `${word} — ${meaning}` : word}
                 >
-                  <button type="button" className="explorer-catalog-word" onClick={() => onSelectWord(word)} title={meaning ? `${word} — ${meaning}` : word}>
-                    <strong>{word}</strong>
-                    <span className="explorer-catalog-meaning">{meaning || word}</span>
+                  <div className="explorer-catalog-head">
+                    <strong className="explorer-catalog-title">{word}</strong>
+                    <div className="explorer-catalog-actions">
+                      <TtsButton text={word} settings={settings} compact />
+                      {!isSaved && (
+                        <button
+                          type="button"
+                          className="copy-icon-button explorer-save-icon-button"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            saveCatalogWord(word)
+                          }}
+                          aria-label={t('saveToLibrary')}
+                          title={t('saveToLibrary')}
+                        >
+                          <img src={addIcon} alt="" width={15} height={15} className="copy-asset-icon explorer-add-icon" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <span className="explorer-catalog-meaning">{meaning || formatMeaningText(word, settings.targetLanguage)}</span>
+                  <div className="explorer-catalog-meta">
                     <CefrBadge level={cefrLevel} />
                     {isSaved && <span className="explorer-catalog-saved">{t('explorer.saved')}</span>}
-                  </button>
-                  {!isSaved && (
-                    <button type="button" className="text-link" onClick={() => saveCatalogWord(word)}>
-                      {t('saveToLibrary')}
-                    </button>
-                  )}
+                  </div>
                 </div>
               )
             })}
           </div>
         ) : (
           <div className="explorer-empty explorer-catalog-empty">
-            <h2>{catalog.length ? t('explorer.catalogEmpty') : t('explorer.randomLoading')}</h2>
-            <p>{catalog.length ? t('explorer.oneWordBody') : t('explorer.randomError')}</p>
+            {catalogLoading ? (
+              <>
+                <h2>{t('explorer.randomLoading')}</h2>
+                <p>{t('explorer.catalogLoading')}</p>
+              </>
+            ) : catalog.length === 0 ? (
+              <>
+                <h2>{t('explorer.randomError')}</h2>
+                <p>{t('explorer.catalogLoadFailed')}</p>
+                <button type="button" className="text-link" onClick={() => { void refreshCatalog() }}>
+                  {t('explorer.refresh')}
+                </button>
+              </>
+            ) : (
+              <>
+                <h2>{t('explorer.catalogEmpty')}</h2>
+                <p>{t('explorer.oneWordBody')}</p>
+              </>
+            )}
           </div>
         )}
       </div>
+        </>
+      ) : (
+        <div className="explorer-random-stage">
+          <ExplorerRandomWord
+            settings={settings}
+            savedWordByKey={savedWordByKey}
+            resolveCatalogMeaning={resolveCatalogMeaning}
+            session={randomSession}
+            onSessionChange={onRandomSessionChange}
+            onContextWord={onContextWord}
+            onSave={onSave}
+            onUnsave={onUnsave}
+            variant="focus"
+          />
+        </div>
+      )}
     </section>
   )
 }
@@ -3261,8 +4726,12 @@ function WordDetailPage({ word, settings, onBack, onUpdate }: WordDetailPageProp
             <CopyButton value={word.word} />
           </div>
           <div className="word-meta">
-            <span>{word.pronunciation || t('pronunciationPending')}</span>
-            <span>·</span>
+            {word.pronunciation && (
+              <>
+                <span>{word.pronunciation}</span>
+                <span>·</span>
+              </>
+            )}
             <span>{word.partOfSpeech}</span>
             <CefrBadge level={resolveCefrLevel(word.word, word.cefr)} />
             {word.source && <span className="source-inline"><SourceLogo source={word.source} /> {word.source}</span>}
@@ -3335,7 +4804,11 @@ function StudyPage({
   availableCount,
   availableTags,
   selectedTag,
+  selectedCefrLevels,
+  studyStarting,
   selectedMode,
+  listeningKind,
+  listeningDifficulty,
   selectedSize,
   selectedPool,
   startError,
@@ -3343,44 +4816,60 @@ function StudyPage({
   ttsSettings,
   onStart,
   onModeChange,
+  onListeningKindChange,
+  onListeningDifficultyChange,
+  onVolumeChange,
   onSizeChange,
   onPoolChange,
   onTagChange,
+  onCefrLevelToggle,
   onCreatePreset,
   onRenamePreset,
   onDuplicatePreset,
   onDeletePreset,
   onStartPreset,
   onAnswer,
+  onSrsAnswer,
   onAnswerMatchRound,
   onAbandon,
   onBackToHub,
   onContinueResume,
   onAbandonResume,
   onOpenSessions,
+  isStudyWordSaved,
+  onSaveStudyWord,
 }: StudyPageProps) {
   const [feedback, setFeedback] = useState<'correct' | 'minor' | 'incorrect' | null>(null)
   const [mcqSelection, setMcqSelection] = useState<{ selected: string; correct: string } | null>(null)
   const [matchSelection, setMatchSelection] = useState<MatchCard[]>([])
   const [matchedPairIds, setMatchedPairIds] = useState<string[]>([])
   const [matchLocked, setMatchLocked] = useState(false)
-  const [matchShake, setMatchShake] = useState(false)
+  const [matchFlashCards, setMatchFlashCards] = useState<Record<string, 'correct' | 'wrong'>>({})
   const [answerInput, setAnswerInput] = useState('')
   const [spellingReady, setSpellingReady] = useState(false)
+  const [selfCheckMeaningOpen, setSelfCheckMeaningOpen] = useState(false)
   const [openStudyMenuId, setOpenStudyMenuId] = useState<string | null>(null)
   const [quizOptions, setQuizOptions] = useState<string[]>([])
   const [matchRound, setMatchRound] = useState<MatchRound | null>(null)
   const [viewIndex, setViewIndex] = useState(0)
   const [writtenVerdict, setWrittenVerdict] = useState<{ correct: boolean; expected: string; waitForNext: boolean } | null>(null)
+  const [verdictTone, setVerdictTone] = useState<StudyVerdictTone | null>(null)
+  const [cardPhase, setCardPhase] = useState<StudyCardPhase>('enter')
+  const [progressPulse, setProgressPulse] = useState(false)
   const mcqAdvanceTimerRef = useRef<number | null>(null)
   const answerAdvanceTimerRef = useRef<number | null>(null)
+  const verdictTimerRef = useRef<number | null>(null)
+  const cardPhaseTimerRef = useRef<number | null>(null)
   const mcqPendingCorrectRef = useRef<boolean | null>(null)
+  const usedMcqDistractorsRef = useRef<Set<string>>(new Set())
   const pendingWrittenRef = useRef<{ correct: boolean; exercise: ExerciseType } | null>(null)
+  const writtenAnswerInputRef = useRef<HTMLInputElement>(null)
   const sourcePoolWordsRef = useRef(sourcePoolWords)
   const wordsRef = useRef(words)
   sourcePoolWordsRef.current = sourcePoolWords
   wordsRef.current = words
   const t = useI18n()
+  const locale = useLocale()
   const targetLanguage = ttsSettings.targetLanguage
   const studySizeOptions = useMemo<FilterMenuOption[]>(() => (
     [5, 10, 20, 30, 50].map((count) => ({
@@ -3394,7 +4883,24 @@ function StudyPage({
     { value: 'queued', label: t('pool.queued') },
     { value: 'mistakes', label: t('pool.mistakes') },
     { value: 'tag', label: t('pool.tag') },
+    { value: 'catalog', label: t('pool.catalog') },
   ], [t])
+  const canStartStudy = selectedMode === 'Listening' && listeningKind === 'paragraph'
+    ? passagesForLevels([difficultyToCefr(listeningDifficulty)]).length > 0
+    : selectedPool === 'catalog'
+      ? selectedCefrLevels.length > 0
+      : availableCount > 0
+  const paragraphListening = selectedMode === 'Listening' && listeningKind === 'paragraph'
+
+  function difficultyLabel(difficulty: ListeningDifficulty) {
+    if (difficulty === 'easy') return t('study.difficultyEasy')
+    if (difficulty === 'hard') return t('study.difficultyHard')
+    return t('study.difficultyMedium')
+  }
+  const presetCefrSummary = useCallback((levels?: CefrLevel[]) => {
+    if (!levels?.length || levels.length >= CEFR_LEVELS.length) return ''
+    return levels.join(', ')
+  }, [])
   const studyTagOptions = useMemo<FilterMenuOption[]>(() => [
     { value: '', label: t('study.chooseTag') },
     ...availableTags.map((tag) => ({ value: tag, label: tag })),
@@ -3407,10 +4913,21 @@ function StudyPage({
     (word: WordRecord) => displayedMeaning(word, targetLanguage),
     [targetLanguage],
   )
+  const spellingPromptOf = useCallback(
+    (word: WordRecord) => studySpellingPrompt(word, targetLanguage),
+    [targetLanguage],
+  )
+  const reviewMeaning = isReviewing && displayedWord
+    ? (spellingPromptOf(displayedWord) || meaningOf(displayedWord))
+    : ''
   const sourcePoolKey = sourcePoolWords.map((word) => word.id).join(',')
   const matchRoundWordIds = session?.type === 'Match Game'
     ? words.slice(session.currentIndex, session.currentIndex + 4).map((word) => word.id).join(',')
     : ''
+
+  useEffect(() => {
+    usedMcqDistractorsRef.current.clear()
+  }, [session?.id])
 
   useEffect(() => {
     if (!currentWord || session?.type !== 'Classic Quiz') {
@@ -3420,7 +4937,7 @@ function StudyPage({
 
     const sourceMeanings = sourcePoolWordsRef.current.map((word) => displayedMeaning(word, targetLanguage))
     const correctMeaning = displayedMeaning(currentWord, targetLanguage)
-    setQuizOptions(buildMcqOptions(correctMeaning, sourceMeanings))
+    setQuizOptions(buildMcqOptions(correctMeaning, sourceMeanings, usedMcqDistractorsRef.current))
   }, [session?.id, session?.currentIndex, session?.type, currentWord?.id, sourcePoolKey, targetLanguage])
 
   useEffect(() => {
@@ -3451,7 +4968,7 @@ function StudyPage({
   }, [session?.id, session?.currentIndex])
 
   useEffect(() => {
-    if (session?.type !== 'Listening' || !currentWord || isReviewing) return undefined
+    if (session?.type !== 'Listening' || session.listeningKind === 'paragraph' || !currentWord || isReviewing) return undefined
 
     void playTts(currentWord.word, ttsSettings, { language: 'English' })
 
@@ -3463,17 +4980,70 @@ function StudyPage({
   useEffect(() => {
     setAnswerInput('')
     setSpellingReady(false)
+    setSelfCheckMeaningOpen(false)
     setMcqSelection(null)
     setMatchSelection([])
     setMatchedPairIds([])
     setMatchLocked(false)
-    setMatchShake(false)
+    setMatchFlashCards({})
     setWrittenVerdict(null)
+    setVerdictTone(null)
+    setProgressPulse(false)
     pendingWrittenRef.current = null
     clearMcqAdvanceTimer()
     clearAnswerAdvanceTimer()
+    clearVerdictTimer()
     mcqPendingCorrectRef.current = null
   }, [session?.id, session?.currentIndex])
+
+  useEffect(() => {
+    setCardPhase('enter')
+    cardPhaseTimerRef.current = window.setTimeout(() => {
+      setCardPhase('idle')
+      cardPhaseTimerRef.current = null
+    }, STUDY_CARD_ENTER_MS)
+    return () => clearCardPhaseTimer()
+  }, [session?.id])
+
+  useEffect(() => {
+    if (!session || isReviewing || writtenVerdict) return
+    if (session.listeningKind === 'paragraph') return
+    const writtenModes = new Set(['Listening', 'Reverse Recall', 'Spelling'])
+    if (!writtenModes.has(session.type)) return
+    if (session.type === 'Spelling' && !spellingReady) return
+
+    const frame = window.requestAnimationFrame(() => {
+      writtenAnswerInputRef.current?.focus()
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [session?.id, session?.currentIndex, session?.type, isReviewing, writtenVerdict, spellingReady])
+
+  useEffect(() => {
+    if (!writtenVerdict?.waitForNext) return undefined
+
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.key !== 'Enter') return
+      event.preventDefault()
+      finishPendingWritten()
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [writtenVerdict?.waitForNext])
+
+  useEffect(() => {
+    if (session?.type !== 'Spelling' || spellingReady || isReviewing) return undefined
+
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.key !== 'Enter') return
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
+      event.preventDefault()
+      setSpellingReady(true)
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [session?.type, session?.currentIndex, spellingReady, isReviewing])
 
   useEffect(() => {
     setFeedback(null)
@@ -3487,8 +5057,65 @@ function StudyPage({
       if (answerAdvanceTimerRef.current !== null) {
         window.clearTimeout(answerAdvanceTimerRef.current)
       }
+      if (verdictTimerRef.current !== null) {
+        window.clearTimeout(verdictTimerRef.current)
+      }
+      if (cardPhaseTimerRef.current !== null) {
+        window.clearTimeout(cardPhaseTimerRef.current)
+      }
     }
   }, [])
+
+  function clearVerdictTimer() {
+    if (verdictTimerRef.current !== null) {
+      window.clearTimeout(verdictTimerRef.current)
+      verdictTimerRef.current = null
+    }
+  }
+
+  function clearCardPhaseTimer() {
+    if (cardPhaseTimerRef.current !== null) {
+      window.clearTimeout(cardPhaseTimerRef.current)
+      cardPhaseTimerRef.current = null
+    }
+  }
+
+  function triggerVerdict(tone: StudyVerdictTone) {
+    clearVerdictTimer()
+    setVerdictTone(tone)
+    if (tone === 'correct') setProgressPulse(true)
+    const duration = tone === 'wrong' ? STUDY_VERDICT_WRONG_MS : STUDY_VERDICT_MS
+    verdictTimerRef.current = window.setTimeout(() => {
+      setVerdictTone(null)
+      setProgressPulse(false)
+      verdictTimerRef.current = null
+    }, duration)
+  }
+
+  function advanceWithCardTransition(advance: () => void) {
+    clearCardPhaseTimer()
+    setCardPhase('exit')
+    cardPhaseTimerRef.current = window.setTimeout(() => {
+      advance()
+      window.requestAnimationFrame(() => {
+        setCardPhase('enter')
+        cardPhaseTimerRef.current = window.setTimeout(() => {
+          setCardPhase('idle')
+          cardPhaseTimerRef.current = null
+        }, STUDY_CARD_ENTER_MS)
+      })
+    }, STUDY_CARD_EXIT_MS)
+  }
+
+  function scheduleAutoAdvance(advance: () => void, tone: StudyVerdictTone) {
+    clearAnswerAdvanceTimer()
+    triggerVerdict(tone)
+    const delay = (tone === 'wrong' ? STUDY_VERDICT_WRONG_MS : STUDY_VERDICT_MS) + STUDY_HOLD_MS
+    answerAdvanceTimerRef.current = window.setTimeout(() => {
+      advanceWithCardTransition(advance)
+      answerAdvanceTimerRef.current = null
+    }, delay)
+  }
 
   function clearMcqAdvanceTimer() {
     if (mcqAdvanceTimerRef.current !== null) {
@@ -3504,13 +5131,24 @@ function StudyPage({
     }
   }
 
-  function finishPendingWritten() {
+  function commitPendingWritten() {
     const pending = pendingWrittenRef.current
     pendingWrittenRef.current = null
     clearAnswerAdvanceTimer()
     setWrittenVerdict(null)
     setFeedback(null)
-    if (pending) onAnswer(pending.correct, pending.exercise)
+    setVerdictTone(null)
+    setProgressPulse(false)
+    if (pending) {
+      if (session && (session.type === 'Listening' || session.type === 'Spelling' || session.type === 'Reverse Recall')) {
+        setViewIndex(session.currentIndex + 1)
+      }
+      onAnswer(pending.correct, pending.exercise)
+    }
+  }
+
+  function finishPendingWritten() {
+    advanceWithCardTransition(commitPendingWritten)
   }
 
   function queueAnswer(correct: boolean, exercise: ExerciseType, autoAdvance: boolean, expected?: string) {
@@ -3519,16 +5157,28 @@ function StudyPage({
     if (expected) setWrittenVerdict({ correct, expected, waitForNext: !autoAdvance })
     setFeedback(correct ? 'correct' : 'incorrect')
     if (autoAdvance) {
-      answerAdvanceTimerRef.current = window.setTimeout(() => finishPendingWritten(), 800)
+      scheduleAutoAdvance(commitPendingWritten, correct ? 'correct' : 'pass')
+    }
+  }
+
+  function recordMcqDistractors(options: string[], correctMeaning: string) {
+    for (const option of options) {
+      if (option !== correctMeaning) usedMcqDistractorsRef.current.add(option)
     }
   }
 
   function finishMcqAnswer(correct: boolean) {
+    if (currentWord && quizOptions.length) {
+      recordMcqDistractors(quizOptions, displayedMeaning(currentWord, targetLanguage))
+    }
     clearMcqAdvanceTimer()
     mcqPendingCorrectRef.current = null
+    if (session) setViewIndex(session.currentIndex + 1)
     onAnswer(correct)
     setMcqSelection(null)
     setFeedback(null)
+    setVerdictTone(null)
+    setProgressPulse(false)
   }
 
   const handleMcqSelect = useCallback((option: string) => {
@@ -3538,10 +5188,11 @@ function StudyPage({
     setMcqSelection({ selected: option, correct: correctMeaning })
     mcqPendingCorrectRef.current = correct
     if (correct) {
-      mcqAdvanceTimerRef.current = window.setTimeout(() => finishMcqAnswer(true), 800)
+      scheduleAutoAdvance(() => finishMcqAnswer(true), 'correct')
       return
     }
     setFeedback('incorrect')
+    scheduleAutoAdvance(() => finishMcqAnswer(false), 'wrong')
   }, [currentWord, mcqSelection, targetLanguage])
 
   function passMcq() {
@@ -3550,12 +5201,13 @@ function StudyPage({
     setMcqSelection({ selected: '', correct: correctMeaning })
     mcqPendingCorrectRef.current = false
     setFeedback('incorrect')
-    mcqAdvanceTimerRef.current = window.setTimeout(() => finishMcqAnswer(false), 800)
+    scheduleAutoAdvance(() => finishMcqAnswer(false), 'pass')
   }
 
   const handleMcqNext = () => {
     if (mcqPendingCorrectRef.current === null) return
-    finishMcqAnswer(mcqPendingCorrectRef.current)
+    const correct = mcqPendingCorrectRef.current
+    advanceWithCardTransition(() => finishMcqAnswer(correct))
   }
 
   useEffect(() => {
@@ -3578,12 +5230,40 @@ function StudyPage({
   }, [session?.type, quizOptions, mcqSelection, handleMcqSelect, handleMcqNext])
 
   function submitAnswer(correct: boolean, exercise: ExerciseType = 'meaning') {
+    if (session?.type === 'Flashcards') {
+      scheduleAutoAdvance(() => {
+        setViewIndex(session.currentIndex + 1)
+        onAnswer(correct, exercise)
+      }, correct ? 'correct' : 'pass')
+      return
+    }
     queueAnswer(correct, exercise, true)
+  }
+
+  function submitSrsAnswer(rating: SrsRating, exercise: ExerciseType = 'meaning') {
+    if (!session || session.type !== 'Flashcards') return
+    const tone = rating === 'again' ? 'wrong' : rating === 'hard' ? 'pass' : 'correct'
+    scheduleAutoAdvance(() => {
+      setViewIndex(session.currentIndex + 1)
+      onSrsAnswer(rating, exercise)
+    }, tone)
   }
 
   function passQuestion(exercise: ExerciseType) {
     if (!currentWord) return
+    if (exercise === 'listening' || exercise === 'spelling' || exercise === 'recall') {
+      queueAnswer(false, exercise, true)
+      return
+    }
     queueAnswer(false, exercise, true, currentWord.word)
+  }
+
+  function matchCardKey(card: MatchCard) {
+    return `${card.pairId}-${card.type}`
+  }
+
+  function matchCardFlashTone(card: MatchCard) {
+    return matchFlashCards[matchCardKey(card)]
   }
 
   function handleMatchCardClick(card: MatchCard) {
@@ -3598,55 +5278,75 @@ function StudyPage({
     if (!isValidSelection(nextSelection)) return
 
     if (cardsMatch(nextSelection[0], nextSelection[1])) {
-      const nextMatched = [...matchedPairIds, card.pairId]
-      setMatchedPairIds(nextMatched)
-      setMatchSelection([])
-      if (nextMatched.length === matchRound?.pairs.length) {
-        window.setTimeout(() => {
-          setFeedback('correct')
-          onAnswerMatchRound()
-          window.setTimeout(() => setFeedback(null), 900)
-        }, 250)
-      }
+      const pairId = nextSelection[0].pairId
+      setMatchFlashCards({
+        [matchCardKey(nextSelection[0])]: 'correct',
+        [matchCardKey(nextSelection[1])]: 'correct',
+      })
+      setMatchLocked(true)
+
+      window.setTimeout(() => {
+        setMatchFlashCards({})
+        setMatchedPairIds((current) => {
+          const nextMatched = current.includes(pairId) ? current : [...current, pairId]
+          if (nextMatched.length === matchRound?.pairs.length) {
+            window.setTimeout(() => {
+              setFeedback('correct')
+              scheduleAutoAdvance(() => {
+                setFeedback(null)
+                finishMatchRound()
+              }, 'correct')
+            }, 120)
+          }
+          return nextMatched
+        })
+        setMatchSelection([])
+        setMatchLocked(false)
+      }, STUDY_VERDICT_MS)
       return
     }
 
-    setMatchShake(true)
+    triggerVerdict('wrong')
+    setMatchFlashCards({
+      [matchCardKey(nextSelection[0])]: 'wrong',
+      [matchCardKey(nextSelection[1])]: 'wrong',
+    })
     setMatchLocked(true)
     window.setTimeout(() => {
-      setMatchShake(false)
+      setMatchFlashCards({})
       setMatchLocked(false)
       setMatchSelection([])
-    }, 600)
+    }, STUDY_VERDICT_WRONG_MS)
   }
 
   const isMatchCardSelected = (card: MatchCard) => matchSelection.some((selected) => selected.pairId === card.pairId && selected.type === card.type)
 
-  function submitWrittenAnswer(exercise: ExerciseType) {
-    if (!currentWord || pendingWrittenRef.current || writtenVerdict) return
-    const normalizedAnswer = answerInput.trim().toLocaleLowerCase()
-    if (!normalizedAnswer) return
-    const expectedAnswer = currentWord.word.toLocaleLowerCase()
-    const correct = exercise === 'spelling'
-      ? normalizedAnswer === expectedAnswer
-      : normalizedAnswer === expectedAnswer || levenshteinDistance(normalizedAnswer, expectedAnswer) <= 1
-    queueAnswer(correct, exercise, correct, currentWord.word)
+  function finishMatchRound(correct?: boolean) {
+    if (session) {
+      const nextIndex = Math.min(session.currentIndex + 4, session.wordIds.length)
+      setViewIndex(nextIndex)
+    }
+    onAnswerMatchRound(correct)
   }
 
-  function checkListeningAnswer() {
+  function checkWrittenAnswer(exercise: ExerciseType) {
     if (!currentWord || !answerInput.trim() || pendingWrittenRef.current || writtenVerdict) return
     const answer = answerInput.trim().toLocaleLowerCase()
     const expected = currentWord.word.toLocaleLowerCase()
     const exact = answer === expected
-    const minor = !exact && levenshteinDistance(answer, expected) === 1
+    const minor = exercise !== 'spelling' && !exact && levenshteinDistance(answer, expected) === 1
     const correct = exact || minor
-    pendingWrittenRef.current = { correct, exercise: 'listening' }
-    setWrittenVerdict({ correct, expected: currentWord.word, waitForNext: !correct })
+    pendingWrittenRef.current = { correct, exercise }
+    setWrittenVerdict({ correct, expected: currentWord.word, waitForNext: false })
     setFeedback(exact ? 'correct' : minor ? 'minor' : 'incorrect')
-    if (correct) {
-      answerAdvanceTimerRef.current = window.setTimeout(() => finishPendingWritten(), 800)
-    }
+    scheduleAutoAdvance(commitPendingWritten, correct ? 'correct' : 'wrong')
   }
+
+  const questionCardClassName = [
+    'question-card',
+    verdictTone ? `is-verdict-${verdictTone}` : '',
+    cardPhase !== 'idle' ? `is-card-${cardPhase}` : '',
+  ].filter(Boolean).join(' ')
 
   if (hubVisible || !session) {
     return (
@@ -3686,21 +5386,73 @@ function StudyPage({
             <h2>{queuedCount ? t('study.ready') : t('study.startTitle')}</h2>
             <p>{queuedCount ? t('study.queuedReady', { count: queuedCount }) : t('study.startHint')}</p>
           </div>
-          <div className="study-mode-grid">
-            {studyModeDefinitions.map((mode) => (
-              <button
-                key={mode.id}
-                type="button"
-                className={`study-mode-card ${selectedMode === mode.id ? 'is-selected' : ''} ${mode.featured ? 'is-featured' : ''}`}
-                onClick={() => onModeChange(mode.id)}
-              >
-                {mode.featured && <span className="study-mode-card__badge">{t('study.extensionBadge')}</span>}
-                <span className="study-mode-card__icon" aria-hidden="true">{mode.icon}</span>
-                <strong>{t(mode.titleKey)}</strong>
-                <small>{t(mode.descKey)}</small>
-              </button>
-            ))}
+          <div className={`study-mode-grid ${selectedMode === 'Listening' ? 'has-listening-open' : ''}`}>
+            {studyModeDefinitions.map((mode) => {
+              if (mode.id === 'Listening') {
+                const listeningOpen = selectedMode === 'Listening'
+                return (
+                  <div
+                    key={mode.id}
+                    className={`study-mode-listening-slot ${listeningOpen ? 'is-open' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      className={`study-mode-card study-mode-card--listening ${listeningOpen ? 'is-selected is-docked' : ''}`}
+                      onClick={() => onModeChange(mode.id)}
+                      aria-expanded={listeningOpen}
+                    >
+                      <span className="study-mode-card__icon" aria-hidden="true">{mode.icon}</span>
+                      <strong>{t(mode.titleKey)}</strong>
+                      <small>
+                        {t(listeningKind === 'paragraph' ? 'study.listeningParagraphDesc' : mode.descKey)}
+                      </small>
+                      <span className={`study-mode-card__chevron ${listeningOpen ? 'is-open' : ''}`} aria-hidden="true">▾</span>
+                    </button>
+                    <div
+                      className={`study-listening-panel ${listeningOpen ? 'is-open' : ''}`}
+                      aria-hidden={!listeningOpen}
+                    >
+                      <div className="study-listening-kinds" role="group" aria-label={t('studyMode.Listening')}>
+                        <button
+                          type="button"
+                          className={`study-listening-kind ${listeningKind === 'word' ? 'is-selected' : ''}`}
+                          onClick={() => onListeningKindChange('word')}
+                          title={t('study.listeningWordDesc')}
+                          tabIndex={listeningOpen ? 0 : -1}
+                        >
+                          <strong>{t('study.listeningWord')}</strong>
+                        </button>
+                        <button
+                          type="button"
+                          className={`study-listening-kind ${listeningKind === 'paragraph' ? 'is-selected' : ''}`}
+                          onClick={() => onListeningKindChange('paragraph')}
+                          title={t('study.listeningParagraphDesc')}
+                          tabIndex={listeningOpen ? 0 : -1}
+                        >
+                          <strong>{t('study.listeningParagraph')}</strong>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )
+              }
+
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  className={`study-mode-card ${selectedMode === mode.id ? 'is-selected' : ''} ${mode.featured ? 'is-featured' : ''}`}
+                  onClick={() => onModeChange(mode.id)}
+                >
+                  {mode.featured && <span className="study-mode-card__badge">{t('study.extensionBadge')}</span>}
+                  <span className="study-mode-card__icon" aria-hidden="true">{mode.icon}</span>
+                  <strong>{t(mode.titleKey)}</strong>
+                  <small>{t(mode.descKey)}</small>
+                </button>
+              )
+            })}
           </div>
+          {!paragraphListening && (
           <div className="study-hub-controls study-start-options">
             <FilterMenu
               menuId="study-size"
@@ -3744,8 +5496,56 @@ function StudyPage({
               />
             )}
           </div>
+          )}
+          {paragraphListening ? (
+            <div className="study-cefr-row study-difficulty-row">
+              <span className="study-cefr-label">{t('study.difficultyLabel')}</span>
+              <div className="study-cefr-chips study-difficulty-chips" role="group" aria-label={t('study.difficultyLabel')}>
+                {LISTENING_DIFFICULTIES.map((difficulty) => (
+                  <button
+                    key={difficulty}
+                    type="button"
+                    className={`study-cefr-chip ${listeningDifficulty === difficulty ? 'is-active' : ''}`}
+                    onClick={() => onListeningDifficultyChange(difficulty)}
+                    aria-pressed={listeningDifficulty === difficulty}
+                  >
+                    {difficultyLabel(difficulty)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+          <div className="study-cefr-row">
+            <span className="study-cefr-label">{t('study.cefrLevels')}</span>
+            <div className="study-cefr-chips" role="group" aria-label={t('study.cefrLevels')}>
+              {CEFR_LEVELS.map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  className={`study-cefr-chip ${selectedCefrLevels.includes(level) ? 'is-active' : ''}`}
+                  onClick={() => onCefrLevelToggle(level)}
+                  aria-pressed={selectedCefrLevels.includes(level)}
+                >
+                  {level}
+                </button>
+              ))}
+            </div>
+            {selectedCefrLevels.length === CEFR_LEVELS.length && (
+              <span className="muted-copy study-cefr-all">{t('study.cefrAll')}</span>
+            )}
+          </div>
+          )}
+          {selectedPool === 'catalog' && !paragraphListening && (
+            <p className="study-catalog-hint muted-copy">{t('study.catalogHint')}</p>
+          )}
           <div className="study-hub-actions">
-          <button className="add-button" onClick={() => onStart(selectedMode, selectedSize)} disabled={!availableCount}>{t('study.start')}</button>
+          <button
+            className="add-button"
+            onClick={() => onStart(selectedMode, selectedSize)}
+            disabled={studyStarting || !canStartStudy}
+          >
+            {studyStarting ? t('study.catalogLoading') : t('study.start')}
+          </button>
           {startError && <p className="study-start-error">{startError}</p>}
           <button className="text-link" onClick={onOpenSessions}>{t('study.history')}</button>
           </div>
@@ -3753,7 +5553,13 @@ function StudyPage({
             <div className="preset-heading"><span>{t('study.presets')}</span><button className="text-link" onClick={onCreatePreset}>＋ {t('study.newPreset')}</button></div>
             {presets.length > 0 ? presets.map((preset) => (
               <div className="preset-row" key={preset.id}>
-                <button className="preset-start" onClick={() => onStartPreset(preset)}>{preset.name}<small>{t(studyModeTitleKey(preset.mode))} · {preset.size} · {t(`pool.${preset.pool}` as MessageKey)}</small></button>
+                <button className="preset-start" onClick={() => onStartPreset(preset)}>
+                  {preset.name}
+                  <small>
+                    {t(studyModeTitleKey(preset.mode))} · {preset.size} · {t(`pool.${preset.pool}` as MessageKey)}
+                    {presetCefrSummary(preset.cefrLevels) ? ` · ${presetCefrSummary(preset.cefrLevels)}` : ''}
+                  </small>
+                </button>
                 <button className="icon-button" onClick={() => onRenamePreset(preset)} aria-label={t('aria.rename', { name: preset.name })}>✎</button>
                 <button className="icon-button" onClick={() => onDuplicatePreset(preset)} aria-label={t('aria.duplicate', { name: preset.name })}>⧉</button>
                 <button className="icon-button" onClick={() => onDeletePreset(preset.id)} aria-label={t('aria.deleteNamed', { name: preset.name })}>×</button>
@@ -3765,8 +5571,26 @@ function StudyPage({
     )
   }
 
+  if (isParagraphListening(session)) {
+    const passage = getPassageById(session.passageId)
+    if (!passage) return null
+    return (
+      <PassageListeningSession
+        session={session}
+        passage={passage}
+        ttsSettings={ttsSettings}
+        onAnswer={(correct) => onAnswer(correct, 'listening')}
+        onAbandon={onAbandon}
+        onBackToHub={onBackToHub}
+        onOpenSessions={onOpenSessions}
+        onVolumeChange={onVolumeChange}
+      />
+    )
+  }
+
   const progress = sessionProgress(session)
   if (session.status === 'completed') {
+    const summary = sessionSummary(session)
     const wrongWordIds = session.results.filter((result) => !result.correct).map((result) => result.wordId)
     const wrongWords = wrongWordIds.map((id) => words.find((word) => word.id === id)).filter((word): word is WordRecord => Boolean(word))
     return (
@@ -3779,11 +5603,20 @@ function StudyPage({
           </div>
         </div>
         <div className="study-complete-card">
+          <p className="section-label">{t('study.summaryTitle')}</p>
           <strong>{progress.accuracy}%</strong>
           <span>{t('study.accuracy')}</span>
+          <div className="session-stat-row">
+            <span>{summary.correct}</span><small>{t('study.summaryCorrect')}</small>
+            <span>{summary.incorrect}</span><small>{t('study.summaryIncorrect')}</small>
+            <span>{formatStudyDuration(summary.durationMs, locale)}</span><small>{t('study.summaryDuration')}</small>
+          </div>
           <div className="session-stat-row"><span>{progress.total}</span><small>{t('study.wordsStudied')}</small><span>{progress.answered}</span><small>{t('study.answersSaved')}</small></div>
           {wrongWords.length > 0 && <div className="wrong-words"><strong>{t('study.needsLook')}</strong><span>{wrongWords.map((word) => word.word).join(', ')}</span></div>}
-          <button className="secondary-button" onClick={onOpenSessions}>{t('study.history')}</button>
+          <div className="study-complete-actions">
+            <button type="button" className="add-button" onClick={onBackToHub}>{t('study.returnToStudy')}</button>
+            <button type="button" className="secondary-button" onClick={onOpenSessions}>{t('study.history')}</button>
+          </div>
         </div>
       </section>
     )
@@ -3823,30 +5656,35 @@ function StudyPage({
             →
           </button>
         </div>
-        <div className="study-progress-track"><span style={{ width: `${(progress.answered / progress.total) * 100}%` }} /></div>
-        <span className="study-progress-accuracy">{progress.accuracy}% {t('study.accuracy')}</span>
+        <div className={`study-progress-track${progressPulse ? ' is-pulse' : ''}`}><span style={{ width: `${(progress.answered / progress.total) * 100}%` }} /></div>
+        <span className={`study-progress-accuracy${progressPulse ? ' is-bump' : ''}`}>{progress.accuracy}% {t('study.accuracy')}</span>
       </div>
-      <article className="question-card">
+      <article className={questionCardClassName} aria-live="polite">
         <p className="section-label">{t(studyModeTitleKey(session.type))} · {t('study.question', { n: viewIndex + 1 })}</p>
         {isReviewing && displayedWord && reviewResult ? (
           <div className="study-review-card">
-            <div className="question-word"><h2>{displayedWord.word}</h2><TtsButton text={displayedWord.word} settings={ttsSettings} /></div>
-            <p className="question-prompt">{meaningOf(displayedWord)}</p>
-            <p className={`study-review-result ${reviewResult.correct ? 'is-correct' : 'is-incorrect'}`}>
-              {reviewResult.correct ? t('study.correct') : t('study.incorrect')}
-            </p>
+            <StudyWordHeader
+              word={displayedWord}
+              ttsSettings={ttsSettings}
+              isSaved={isStudyWordSaved(displayedWord)}
+              onSave={() => onSaveStudyWord(displayedWord)}
+            />
+            {reviewMeaning && (
+              <p className="study-review-meaning">{reviewMeaning}</p>
+            )}
           </div>
         ) : session.type === 'Reverse Recall' ? (
           <>
             <p className="question-prompt recall-meaning">{meaningOf(currentWord)}</p>
             <input
+              ref={writtenAnswerInputRef}
               className={`written-answer${writtenVerdict ? (writtenVerdict.correct ? ' is-correct' : ' is-wrong') : ''}`}
               value={answerInput}
               onChange={(event) => setAnswerInput(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') {
                   event.preventDefault()
-                  submitWrittenAnswer('recall')
+                  checkWrittenAnswer('recall')
                 }
               }}
               placeholder={t('study.recallPlaceholder')}
@@ -3855,7 +5693,17 @@ function StudyPage({
             />
             <div className="written-actions">
               {!writtenVerdict && (
-                <button className="answer-button still-learning" onClick={() => passQuestion('recall')}>{t('study.pass')}</button>
+                <>
+                  <button className="answer-button still-learning" onClick={() => passQuestion('recall')}>{t('study.pass')}</button>
+                  <button
+                    type="button"
+                    className="answer-button knew-it"
+                    onClick={() => checkWrittenAnswer('recall')}
+                    disabled={!answerInput.trim()}
+                  >
+                    {t('study.checkAnswer')}
+                  </button>
+                </>
               )}
               {writtenVerdict?.waitForNext && (
                 <button type="button" className="answer-button knew-it" onClick={finishPendingWritten}>{t('study.next')}</button>
@@ -3864,7 +5712,15 @@ function StudyPage({
           </>
         ) : session.type === 'Spelling' && !spellingReady ? (
           <>
-            <div className="question-word"><h2>{currentWord.word}</h2><TtsButton text={currentWord.word} settings={ttsSettings} /></div>
+            <StudyWordHeader
+              word={currentWord}
+              ttsSettings={ttsSettings}
+              isSaved={isStudyWordSaved(currentWord)}
+              onSave={() => onSaveStudyWord(currentWord)}
+            />
+            {spellingPromptOf(currentWord) && (
+              <p className="question-prompt spelling-meaning">{spellingPromptOf(currentWord)}</p>
+            )}
             <p className="question-prompt">{t('study.spellingStudy')}</p>
             <div className="written-actions">
               <button className="answer-button still-learning" onClick={() => passQuestion('spelling')}>{t('study.pass')}</button>
@@ -3875,13 +5731,14 @@ function StudyPage({
           <>
             <p className="question-prompt">{t('study.spellingWrite')}</p>
             <input
+              ref={writtenAnswerInputRef}
               className={`written-answer${writtenVerdict ? (writtenVerdict.correct ? ' is-correct' : ' is-wrong') : ''}`}
               value={answerInput}
               onChange={(event) => setAnswerInput(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') {
                   event.preventDefault()
-                  submitWrittenAnswer('spelling')
+                  checkWrittenAnswer('spelling')
                 }
               }}
               placeholder={t('study.spellingPlaceholder')}
@@ -3890,7 +5747,17 @@ function StudyPage({
             />
             <div className="written-actions">
               {!writtenVerdict && (
-                <button className="answer-button still-learning" onClick={() => passQuestion('spelling')}>{t('study.pass')}</button>
+                <>
+                  <button className="answer-button still-learning" onClick={() => passQuestion('spelling')}>{t('study.pass')}</button>
+                  <button
+                    type="button"
+                    className="answer-button knew-it"
+                    onClick={() => checkWrittenAnswer('spelling')}
+                    disabled={!answerInput.trim()}
+                  >
+                    {t('study.checkSpelling')}
+                  </button>
+                </>
               )}
               {writtenVerdict?.waitForNext && (
                 <button type="button" className="answer-button knew-it" onClick={finishPendingWritten}>{t('study.next')}</button>
@@ -3905,13 +5772,14 @@ function StudyPage({
               <span>{t('study.audioOnly', { count: currentWord.word.length })}</span>
             </div>
             <input
+              ref={writtenAnswerInputRef}
               className={`written-answer${writtenVerdict ? (writtenVerdict.correct ? ' is-correct' : ' is-wrong') : ''}`}
               value={answerInput}
               onChange={(event) => setAnswerInput(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') {
                   event.preventDefault()
-                  checkListeningAnswer()
+                  checkWrittenAnswer('listening')
                 }
               }}
               placeholder={t('study.listenPlaceholder')}
@@ -3920,22 +5788,61 @@ function StudyPage({
             />
             <div className="written-actions">
               {!writtenVerdict && (
-                <button className="answer-button still-learning" onClick={() => passQuestion('listening')}>{t('study.pass')}</button>
+                <>
+                  <button className="answer-button still-learning" onClick={() => passQuestion('listening')}>{t('study.pass')}</button>
+                  <button
+                    type="button"
+                    className="answer-button knew-it"
+                    onClick={() => checkWrittenAnswer('listening')}
+                    disabled={!answerInput.trim()}
+                  >
+                    {t('study.checkAnswer')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`answer-button save-word${isStudyWordSaved(currentWord) ? ' is-saved' : ''}`}
+                    onClick={() => onSaveStudyWord(currentWord)}
+                    disabled={isStudyWordSaved(currentWord)}
+                  >
+                    {isStudyWordSaved(currentWord) ? t('explorer.saved') : t('study.save')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`answer-button learn-word${selfCheckMeaningOpen ? ' is-active' : ''}`}
+                    onClick={() => setSelfCheckMeaningOpen((open) => !open)}
+                    aria-expanded={selfCheckMeaningOpen}
+                  >
+                    {t('study.learn')}
+                  </button>
+                </>
               )}
               {writtenVerdict?.waitForNext && (
                 <button type="button" className="answer-button knew-it" onClick={finishPendingWritten}>{t('study.next')}</button>
               )}
             </div>
+            <div className={`study-selfcheck-meaning${selfCheckMeaningOpen ? ' is-open' : ''}`} aria-hidden={!selfCheckMeaningOpen}>
+              <div className="study-selfcheck-meaning__inner">
+                <p className="study-selfcheck-meaning__label">{t('label.meaning')}</p>
+                <p className="study-selfcheck-meaning__text">
+                  {spellingPromptOf(currentWord) || meaningOf(currentWord)}
+                </p>
+              </div>
+            </div>
           </>
         ) : session.type === 'Classic Quiz' ? (
           <>
-            <div className="question-word"><h2>{currentWord.word}</h2><TtsButton text={currentWord.word} settings={ttsSettings} /></div>
+            <StudyWordHeader
+              word={currentWord}
+              ttsSettings={ttsSettings}
+              isSaved={isStudyWordSaved(currentWord)}
+              onSave={() => onSaveStudyWord(currentWord)}
+            />
             <p className="question-prompt">{t('study.chooseMeaning')}</p>
             <div className="quiz-options">
               {quizOptions.map((option, index) => {
                 const isCorrectOption = option === meaningOf(currentWord)
                 const isSelected = mcqSelection?.selected === option
-                const showCorrect = Boolean(mcqSelection && isCorrectOption)
+                const showCorrect = Boolean(mcqSelection && isCorrectOption && mcqSelection.selected === mcqSelection.correct)
                 const showWrong = Boolean(mcqSelection && isSelected && !isCorrectOption)
                 return (
                   <button
@@ -3950,11 +5857,6 @@ function StudyPage({
                 )
               })}
             </div>
-            {mcqSelection && mcqSelection.selected && mcqSelection.selected !== mcqSelection.correct && (
-              <div className="quiz-next-row">
-                <button type="button" className="answer-button knew-it" onClick={handleMcqNext}>{t('study.next')}</button>
-              </div>
-            )}
             {!mcqSelection && (
               <div className="written-actions">
                 <button className="answer-button still-learning" onClick={passMcq}>{t('study.pass')}</button>
@@ -3964,12 +5866,12 @@ function StudyPage({
         ) : session.type === 'Match Game' && matchRound ? (
           <>
             <p className="question-prompt">{t('study.matchPrompt')}</p>
-            <div className={`match-round ${matchShake ? 'is-shake' : ''}`}>
+            <div className="match-round">
               <div className="match-round-column">
                 {matchRound.words.map((card) => (
                   <button
                     key={`${card.pairId}-word`}
-                    className={`match-card match-card--word ${isMatchCardSelected(card) ? 'is-selected' : ''} ${matchedPairIds.includes(card.pairId) ? 'is-matched' : ''}`}
+                    className={`match-card match-card--word ${isMatchCardSelected(card) ? 'is-selected' : ''} ${matchedPairIds.includes(card.pairId) ? 'is-matched' : ''} ${matchCardFlashTone(card) === 'correct' ? 'is-flash-correct' : ''} ${matchCardFlashTone(card) === 'wrong' ? 'is-flash-wrong' : ''}`}
                     disabled={matchedPairIds.includes(card.pairId) || matchLocked}
                     onClick={() => handleMatchCardClick(card)}
                   >
@@ -3981,7 +5883,7 @@ function StudyPage({
                 {matchRound.meanings.map((card) => (
                   <button
                     key={`${card.pairId}-meaning`}
-                    className={`match-card match-card--meaning ${isMatchCardSelected(card) ? 'is-selected' : ''} ${matchedPairIds.includes(card.pairId) ? 'is-matched' : ''}`}
+                    className={`match-card match-card--meaning ${isMatchCardSelected(card) ? 'is-selected' : ''} ${matchedPairIds.includes(card.pairId) ? 'is-matched' : ''} ${matchCardFlashTone(card) === 'correct' ? 'is-flash-correct' : ''} ${matchCardFlashTone(card) === 'wrong' ? 'is-flash-wrong' : ''}`}
                     disabled={matchedPairIds.includes(card.pairId) || matchLocked}
                     onClick={() => handleMatchCardClick(card)}
                   >
@@ -3992,26 +5894,57 @@ function StudyPage({
             </div>
             <p className="match-round-progress">{matchedPairIds.length} / {matchRound.pairs.length}</p>
             <div className="written-actions">
-              <button className="answer-button still-learning" disabled={matchedPairIds.length === matchRound.pairs.length || Boolean(feedback)} onClick={() => onAnswerMatchRound(false)}>{t('study.pass')}</button>
+              <button className="answer-button still-learning" disabled={matchedPairIds.length === matchRound.pairs.length || Boolean(feedback)} onClick={() => scheduleAutoAdvance(() => finishMatchRound(false), 'pass')}>{t('study.pass')}</button>
             </div>
           </>
         ) : (
           <>
-            <div className="question-word"><h2>{currentWord.word}</h2><TtsButton text={currentWord.word} settings={ttsSettings} /></div>
+            <StudyWordHeader
+              word={currentWord}
+              ttsSettings={ttsSettings}
+              isSaved={isStudyWordSaved(currentWord)}
+              onSave={() => onSaveStudyWord(currentWord)}
+              showSaveButton={false}
+            />
             <p className="question-prompt">{t('study.promptKnow')}</p>
+            {session.isDailyReview ? (
+              <div className="answer-actions srs-actions">
+                <button className="answer-button srs-again" onClick={() => submitSrsAnswer('again')}>{t('srs.again')}</button>
+                <button className="answer-button srs-hard" onClick={() => submitSrsAnswer('hard')}>{t('srs.hard')}</button>
+                <button className="answer-button srs-good" onClick={() => submitSrsAnswer('good')}>{t('srs.good')}</button>
+                <button className="answer-button srs-easy" onClick={() => submitSrsAnswer('easy')}>{t('srs.easy')}</button>
+              </div>
+            ) : (
             <div className="answer-actions">
-              <button className="answer-button still-learning" disabled={Boolean(feedback)} onClick={() => submitAnswer(false)}>{t('study.pass')}</button>
-              <button className="answer-button got-it" disabled={Boolean(feedback)} onClick={() => submitAnswer(true)}>{t('study.gotIt')}</button>
+              <button className="answer-button still-learning" onClick={() => submitAnswer(false)}>{t('study.pass')}</button>
+              <button className="answer-button got-it" onClick={() => submitAnswer(true)}>{t('study.gotIt')}</button>
+              <button
+                type="button"
+                className={`answer-button save-word${isStudyWordSaved(currentWord) ? ' is-saved' : ''}`}
+                onClick={() => onSaveStudyWord(currentWord)}
+                disabled={isStudyWordSaved(currentWord)}
+              >
+                {isStudyWordSaved(currentWord) ? t('explorer.saved') : t('study.save')}
+              </button>
+              <button
+                type="button"
+                className={`answer-button learn-word${selfCheckMeaningOpen ? ' is-active' : ''}`}
+                onClick={() => setSelfCheckMeaningOpen((open) => !open)}
+                aria-expanded={selfCheckMeaningOpen}
+              >
+                {t('study.learn')}
+              </button>
+            </div>
+            )}
+            <div className={`study-selfcheck-meaning${selfCheckMeaningOpen ? ' is-open' : ''}`} aria-hidden={!selfCheckMeaningOpen}>
+              <div className="study-selfcheck-meaning__inner">
+                <p className="study-selfcheck-meaning__label">{t('label.meaning')}</p>
+                <p className="study-selfcheck-meaning__text">
+                  {spellingPromptOf(currentWord) || meaningOf(currentWord)}
+                </p>
+              </div>
             </div>
           </>
-        )}
-        {feedback && (
-          <div className={`answer-feedback ${feedback}`}>
-            {feedback === 'correct' ? t('study.correct') : feedback === 'minor' ? t('study.close') : t('study.incorrect')}
-            {writtenVerdict && !writtenVerdict.correct && (
-              <strong className="answer-reveal-word">{writtenVerdict.expected}</strong>
-            )}
-          </div>
         )}
       </article>
     </section>
@@ -4033,333 +5966,6 @@ function FilterChip({ label, onClear }: FilterChipProps) {
   )
 }
 
-type MistakesPageProps = {
-  words: WordRecord[]
-  scores: Record<string, AdaptiveWordScore>
-  onStart: (mode: StudyMode, pool: PresetPool) => void
-  onSelectWord: (id: string) => void
-  onOpenStudy: () => void
-}
-
-type DailyReviewPageProps = {
-  dueWords: WordRecord[]
-  paused: boolean
-  targetLanguage: string
-  onTogglePaused: () => void
-  onStart: (wordIds?: string[]) => void
-  onSelectWord: (id: string) => void
-}
-
-function DailyReviewPage({ dueWords, paused, targetLanguage, onTogglePaused, onStart, onSelectWord }: DailyReviewPageProps) {
-  const [hiddenIds, setHiddenIds] = useState<string[]>([])
-  const visibleDueWords = dueWords.filter((word) => !hiddenIds.includes(word.id))
-  const t = useI18n()
-
-  return (
-    <section className="review-page">
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">{t('review.eyebrow')}</p>
-          <h1>{t('review.title')} <span>{t('review.due', { count: dueWords.length })}</span></h1>
-          <p className="settings-description">{t('review.subtitle')}</p>
-        </div>
-        <button className="secondary-button" onClick={onTogglePaused}>{paused ? t('review.resume') : t('review.pause')}</button>
-      </div>
-      {paused ? (
-        <div className="review-paused">
-          <h2>{t('review.pausedTitle')}</h2>
-          <p>{t('review.pausedBody')}</p>
-          <button className="add-button" onClick={onTogglePaused}>{t('review.resume')}</button>
-        </div>
-      ) : visibleDueWords.length ? (
-        <>
-          <div className="review-summary">
-            <strong>{visibleDueWords.length}</strong><span>{t('review.ready')}</span>
-            <button className="add-button" onClick={() => onStart(visibleDueWords.map((word) => word.id))}>{t('review.start')}</button>
-          </div>
-          <div className="due-list">
-            {visibleDueWords.map((word) => (
-              <div className="due-row" key={word.id} onClick={() => onSelectWord(word.id)}>
-                <div>
-                  <div className="due-word-line">
-                    <strong>{word.word}</strong>
-                    <CefrBadge level={resolveCefrLevel(word.word, word.cefr)} />
-                  </div>
-                  <span>{displayedMeaning(word, targetLanguage)}</span>
-                </div>
-                <span className="due-score">{t('review.dueLabel')}</span>
-                <button className="text-link" onClick={(event) => { event.stopPropagation(); setHiddenIds((ids) => [...ids, word.id]) }}>{t('inbox.later')}</button>
-              </div>
-            ))}
-          </div>
-        </>
-      ) : (
-        <div className="empty-state">
-          <span className="empty-icon">✓</span>
-          <h2>{t('review.emptyTitle')}</h2>
-          <p>{t('review.emptyBody')}</p>
-        </div>
-      )}
-    </section>
-  )
-}
-
-function MistakesPage({ words, scores, onStart, onSelectWord, onOpenStudy }: MistakesPageProps) {
-  const scoreRows = words.flatMap((word) => {
-    const score = scores[word.id]
-    if (!score) return []
-
-    return (Object.entries(score.exerciseScores) as [ExerciseType, number][])
-      .filter(([, exerciseScore]) => score.attempts >= 2)
-      .map(([exercise, exerciseScore]) => ({ word, exercise, exerciseScore, attempts: score.attempts }))
-  })
-  const weaknessRows = scoreRows.filter(({ exerciseScore }) => exerciseScore < 80)
-  const t = useI18n()
-
-  return (
-    <section className="mistakes-page">
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">{t('mistakes.eyebrow')}</p>
-          <h1>{t('mistakes.title')} <span>{t('mistakes.weak', { count: weaknessRows.length })}</span></h1>
-          <p className="settings-description">{t('mistakes.subtitle')}</p>
-        </div>
-        <button className="add-button" onClick={() => onStart('Flashcards', 'mistakes')} disabled={!weaknessRows.length}>{t('mistakes.review')}</button>
-      </div>
-      <div className="weakness-list">
-        {weaknessRows.length ? weaknessRows.map(({ word, exercise, exerciseScore, attempts }) => {
-          const status = attempts < 2 ? 'recent' : exerciseScore < 50 ? 'active' : 'improving'
-          const mode = exercise === 'recall' ? 'Reverse Recall' : exercise === 'spelling' ? 'Spelling' : exercise === 'listening' ? 'Listening' : 'Classic Quiz'
-          return (
-            <article className="weakness-row" key={`${word.id}-${exercise}`} onClick={() => onSelectWord(word.id)}>
-              <div className="weakness-word"><strong>{word.word}</strong><CefrBadge level={resolveCefrLevel(word.word, word.cefr)} /><span>{t(`exercise.${exercise}` as MessageKey)}</span></div>
-              <div className="weakness-reason"><span className={`weakness-status ${status}`}>{status === 'recent' ? t('mistakes.recent') : status === 'active' ? t('mistakes.active') : t('mistakes.improving')}</span><small>{t('mistakes.scoreAttempts', { score: exerciseScore, attempts })}</small></div>
-              <button className="secondary-button" onClick={(event) => { event.stopPropagation(); onStart(mode, 'mistakes') }}>{t('mistakes.practice', { mode: t(`mode.${mode}` as MessageKey) })}</button>
-            </article>
-          )
-        }) : (
-          <div className="empty-state">
-            <span className="empty-icon">✓</span>
-            <h2>{t('mistakes.emptyTitle')}</h2>
-            <p>{t('mistakes.emptyBody')}</p>
-          </div>
-        )}
-      </div>
-    </section>
-  )
-}
-
-type SessionsPageProps = {
-  sessions: StudySession[]
-  words: WordRecord[]
-  onContinue: (id: string) => void
-  onAbandon: (id: string) => void
-  onStart: () => void
-}
-
-function SessionsPage({ sessions, words, onContinue, onAbandon, onStart }: SessionsPageProps) {
-  const completedCount = sessions.filter((session) => session.status === 'completed').length
-  const inProgressCount = sessions.filter((session) => session.status === 'in-progress').length
-  const abandonedCount = sessions.filter((session) => session.status === 'abandoned').length
-  const t = useI18n()
-  const locale = useLocale()
-  const sessionListRef = useRef<HTMLDivElement>(null)
-  const [sessionListPill, setSessionListPill] = useState({ top: 0, height: 0, visible: false })
-
-  const showSessionPill = (item: HTMLElement) => {
-    const list = sessionListRef.current
-    if (!list) return
-    const listRect = list.getBoundingClientRect()
-    const itemRect = item.getBoundingClientRect()
-    setSessionListPill({
-      top: itemRect.top - listRect.top + list.scrollTop,
-      height: itemRect.height,
-      visible: true,
-    })
-  }
-
-  const hideSessionPill = useCallback(() => {
-    setSessionListPill((current) => ({ ...current, visible: false }))
-  }, [])
-
-  useEffect(() => {
-    const handleResize = () => hideSessionPill()
-    window.addEventListener('resize', handleResize)
-    return () => window.removeEventListener('resize', handleResize)
-  }, [hideSessionPill])
-
-  return (
-    <section className="sessions-page">
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">{t('sessions.eyebrow')}</p>
-          <h1>{t('sessions.title')} <span>{t('sessions.totalN', { count: sessions.length })}</span></h1>
-          <p className="settings-description">{t('sessions.subtitle')}</p>
-        </div>
-        <button className="add-button" onClick={onStart}>＋ {t('sessions.new')}</button>
-      </div>
-      <div className="session-stats">
-        <div><strong>{sessions.length}</strong><span>{t('sessions.total')}</span></div>
-        <div><strong>{completedCount}</strong><span>{t('sessions.completed')}</span></div>
-        <div><strong>{inProgressCount}</strong><span>{t('sessions.inProgress')}</span></div>
-        <div><strong>{abandonedCount}</strong><span>{t('sessions.abandoned')}</span></div>
-      </div>
-      <div
-        className="session-list"
-        ref={sessionListRef}
-        onMouseLeave={hideSessionPill}
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) hideSessionPill()
-        }}
-      >
-        <div
-          className={`session-list-pill${sessionListPill.visible ? ' is-visible' : ''}`}
-          style={{ transform: `translateY(${sessionListPill.top}px)`, height: sessionListPill.height }}
-          aria-hidden="true"
-        />
-        {sessions.length ? sessions.map((session) => {
-          const progress = sessionProgress(session)
-          return (
-            <article
-              className="session-row"
-              key={session.id}
-              tabIndex={0}
-              onMouseEnter={(event) => showSessionPill(event.currentTarget)}
-              onFocus={(event) => showSessionPill(event.currentTarget)}
-            >
-              <div className="session-type">▤</div>
-              <div className="session-copy">
-                <strong>{session.title}</strong>
-                <span>{t('sessions.wordsLine', { type: t(`mode.${session.type}` as MessageKey), answered: progress.answered, total: progress.total, date: formatDate(session.updatedAt, locale) })}</span>
-              </div>
-              <span className={`session-status ${session.status}`}>{t(`sessionStatus.${session.status}` as MessageKey)}</span>
-              <div className="session-row-actions">
-                {session.status === 'in-progress' ? (
-                  <>
-                    <button className="secondary-button" onClick={() => onContinue(session.id)}>{t('sessions.continue')}</button>
-                    <button className="text-link delete-link" onClick={() => onAbandon(session.id)}>{t('sessions.abandon')}</button>
-                  </>
-                ) : (
-                  <span className="session-result">{t('sessions.result', { accuracy: progress.accuracy, count: session.wordIds.filter((id) => words.some((word) => word.id === id)).length })}</span>
-                )}
-              </div>
-            </article>
-          )
-        }) : (
-          <div className="empty-state">
-            <span className="empty-icon">◴</span>
-            <h2>{t('sessions.emptyTitle')}</h2>
-            <p>{t('sessions.emptyBody')}</p>
-          </div>
-        )}
-      </div>
-    </section>
-  )
-}
-
-type InboxPageProps = {
-  words: WordRecord[]
-  counts: Record<InboxTab, number>
-  activeTab: InboxTab
-  selectedIds: string[]
-  selectedWordId?: string
-  ttsSettings: UserSettings
-  meaningOf: (word: WordRecord) => string
-  onTabChange: (tab: InboxTab) => void
-  onSelectWord: (id: string) => void
-  onToggleSelect: (id: string) => void
-  onToggleAll: () => void
-  onBulkAction: (status: InboxStatus) => void
-}
-
-function InboxPage({
-  words,
-  counts,
-  activeTab,
-  selectedIds,
-  selectedWordId,
-  ttsSettings,
-  meaningOf,
-  onTabChange,
-  onSelectWord,
-  onToggleSelect,
-  onToggleAll,
-  onBulkAction,
-}: InboxPageProps) {
-  const allSelected = words.length > 0 && selectedIds.length === words.length
-  const t = useI18n()
-  const locale = useLocale()
-
-  return (
-    <section className="inbox-page">
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">{t('inbox.eyebrow')}</p>
-          <h1>{t('inbox.title')} <span>{t('library.wordCount', { count: counts.new + counts.later })}</span></h1>
-          <p className="settings-description">{t('inbox.subtitle')}</p>
-        </div>
-      </div>
-      <div className="inbox-tabs" role="tablist">
-        {(['new', 'later'] as InboxTab[]).map((tab) => (
-          <button className={activeTab === tab ? 'active' : ''} key={tab} onClick={() => onTabChange(tab)} role="tab" aria-selected={activeTab === tab}>
-            {t(`status.${tab}` as MessageKey)} <span>{counts[tab]}</span>
-          </button>
-        ))}
-      </div>
-      <div className="inbox-actions">
-        <label className="selection-count">
-          <input type="checkbox" checked={allSelected} onChange={onToggleAll} disabled={!words.length} />
-          {t('inbox.selected', { count: selectedIds.length })}
-        </label>
-        {selectedIds.length > 0 && (
-          <div>
-            <button className="inbox-action queue" onClick={() => onBulkAction('queued')}>☷ {t('inbox.addQueue')}</button>
-            <button className="inbox-action later" onClick={() => onBulkAction('later')}>◷ {t('inbox.later')}</button>
-            <button className="inbox-action dismiss" onClick={() => onBulkAction('dismissed')}>⊘ {t('inbox.dismiss')}</button>
-          </div>
-        )}
-      </div>
-      <div className="inbox-list">
-        {words.length > 0 ? words.map((word) => (
-          <div className={`inbox-row ${selectedWordId === word.id ? 'selected' : ''}`} key={word.id} onClick={() => onSelectWord(word.id)}>
-            <input
-              type="checkbox"
-              checked={selectedIds.includes(word.id)}
-              onClick={(event) => event.stopPropagation()}
-              onChange={() => onToggleSelect(word.id)}
-              aria-label={t('aria.selectWord', { word: word.word })}
-            />
-            <div className="inbox-word-cell">
-              <div className="inbox-word-line">
-                <strong title={word.word}>{word.word}</strong>
-                <CefrBadge level={resolveCefrLevel(word.word, word.cefr)} />
-                <TtsButton text={word.word} settings={ttsSettings} compact />
-              </div>
-              <p className="inbox-word-meaning" title={meaningOf(word)}>{meaningOf(word)}</p>
-              <p className="inbox-word-meta">
-                {word.source && (
-                  <span className="source-cell">
-                    <span className={`source-icon ${sourceLogoClass(word.source)}`}><SourceLogo source={word.source} /></span>
-                    {word.source}
-                  </span>
-                )}
-                {word.source && <span aria-hidden="true"> · </span>}
-                <span>{formatDate(word.addedAt, locale)}</span>
-              </p>
-            </div>
-          </div>
-        )) : (
-          <div className="empty-state inbox-empty">
-            <span className="empty-icon">✓</span>
-            <h2>{activeTab === 'new' ? t('inbox.clear') : t('inbox.noTab', { tab: t(`status.${activeTab}` as MessageKey) })}</h2>
-            <p>{t('inbox.emptyBody')}</p>
-          </div>
-        )}
-      </div>
-    </section>
-  )
-}
-
 type PreviewCountProps = {
   label: string
   value: number
@@ -4372,6 +5978,499 @@ function PreviewCount({ label, value, variant }: PreviewCountProps) {
       <strong>{value}</strong>
       <span>{label}</span>
     </div>
+  )
+}
+
+type SessionsPageProps = {
+  sessions: StudySession[]
+  words: WordRecord[]
+  scores: Record<string, AdaptiveWordScore>
+  goals: LearningGoalsState
+  selectedSessionId: string | null
+  statusFilter: SessionStatusFilter
+  onSelectSession: (id: string) => void
+  onStatusFilterChange: (filter: SessionStatusFilter) => void
+  onContinue: (id: string) => void
+  onAbandon: (id: string) => void
+  onDeleteSessions: (ids: string[]) => void
+  onDeleteAllSessions: () => void
+  onStart: () => void
+}
+
+type SessionTab = {
+  id: SessionStatusFilter
+  labelKey: MessageKey
+  count: number
+}
+
+function sessionModeSlug(mode: StudyMode) {
+  return mode.toLowerCase().replace(/\s+/g, '-')
+}
+
+function sessionModeMeta(mode: StudyMode) {
+  return studyModeDefinitions.find((definition) => definition.id === mode)
+}
+
+function sessionPoolLabel(session: StudySession, t: ReturnType<typeof useI18n>) {
+  if (session.pool === 'tag' && session.poolTag) return session.poolTag
+  if (session.pool) return t(`pool.${session.pool}` as MessageKey)
+  return t('pool.all')
+}
+
+type SessionDetailPanelProps = {
+  session: StudySession | null
+  words: WordRecord[]
+  targetLanguage: string
+  ttsSettings: UserSettings
+  contextPanelOpen: boolean
+  isLastSession: boolean
+  isWordInLibrary: (word: WordRecord) => boolean
+  onCollapse: () => void
+  onContinue: (id: string) => void
+  onAbandon: (id: string) => void
+  onDelete: (id: string) => void
+  onSaveWord: (word: WordRecord) => void
+}
+
+function SessionDetailPanel({
+  session,
+  words,
+  targetLanguage,
+  ttsSettings,
+  contextPanelOpen,
+  isLastSession,
+  isWordInLibrary,
+  onCollapse,
+  onContinue,
+  onAbandon,
+  onDelete,
+  onSaveWord,
+}: SessionDetailPanelProps) {
+  const t = useI18n()
+  const locale = useLocale()
+  const [pendingDelete, setPendingDelete] = useState(false)
+
+  if (!session) {
+    return (
+      <>
+        <div className="context-header">
+          <button
+            className="icon-button brand-action"
+            aria-label={t('aria.collapseContext')}
+            aria-expanded={contextPanelOpen}
+            onClick={onCollapse}
+          >
+            ◧
+          </button>
+        </div>
+        <div className="context-empty session-detail-empty">
+          <span>◴</span>
+          <p>{t('sessions.selectSession')}</p>
+        </div>
+      </>
+    )
+  }
+
+  const progress = sessionProgress(session)
+  const modeMeta = sessionModeMeta(session.type)
+  const sessionWords = session.wordIds
+    .map((wordId) => words.find((word) => word.id === wordId))
+    .filter((word): word is WordRecord => Boolean(word))
+  const studyDuration = formatStudyDuration(sessionStudyDurationMs(session), locale)
+
+  return (
+    <>
+      <div className="context-header">
+        <button
+          className="icon-button brand-action"
+          aria-label={t('aria.collapseContext')}
+          aria-expanded={contextPanelOpen}
+          onClick={onCollapse}
+        >
+          ◧
+        </button>
+      </div>
+      <div className="session-detail-panel">
+        <div className="session-detail-panel__header">
+          <span className={`session-type-pill session-type-pill--${sessionModeSlug(session.type)}`}>
+            <span aria-hidden="true">{modeMeta?.icon ?? '▤'}</span>
+            {t(studyModeTitleKey(session.type))}
+          </span>
+          <span className={`session-status ${session.status}`}>{t(`sessionStatus.${session.status}` as MessageKey)}</span>
+        </div>
+        <h2 className="session-detail-panel__title">
+          {session.title}
+          {isLastSession && <span className="session-last-badge">{t('sessions.lastSession')}</span>}
+        </h2>
+        <p className="session-detail-panel__meta">{t('sessions.updatedOn', { date: formatDate(session.updatedAt, locale) })}</p>
+
+        <div className="session-detail-metrics">
+          <div>
+            <span>{t('sessions.col.words')}</span>
+            <strong>{t('sessions.progress', { answered: progress.answered, total: progress.total })}</strong>
+          </div>
+          <div>
+            <span>{t('sessions.col.accuracy')}</span>
+            <strong>{progress.answered ? `${progress.accuracy}%` : '—'}</strong>
+          </div>
+          <div>
+            <span>{t('sessions.studyTime')}</span>
+            <strong>{progress.answered ? studyDuration : '—'}</strong>
+          </div>
+          <div>
+            <span>{t('sessions.pool')}</span>
+            <strong>{sessionPoolLabel(session, t)}</strong>
+          </div>
+        </div>
+
+        <div className="session-detail-progress" aria-hidden={!progress.total}>
+          <div className="session-detail-progress__bar">
+            <span style={{ width: `${progress.total ? (progress.answered / progress.total) * 100 : 0}%` }} />
+          </div>
+        </div>
+
+        {sessionWords.length > 0 && (
+          <section className="session-detail-words">
+            <p className="section-label">{t('sessions.wordsPreview')}</p>
+            <ul className="session-detail-word-list">
+              {sessionWords.slice(0, 10).map((word) => {
+                const saved = isWordInLibrary(word)
+                return (
+                  <li key={word.id} className="session-detail-word-row">
+                    <div className="session-detail-word-copy">
+                      <strong>{word.word}</strong>
+                      <span>{displayedMeaning(word, targetLanguage)}</span>
+                    </div>
+                    <div className="session-detail-word-actions">
+                      <TtsButton text={word.word} settings={ttsSettings} compact />
+                      {!saved && (
+                        <button
+                          type="button"
+                          className="copy-icon-button explorer-save-icon-button"
+                          onClick={() => onSaveWord(word)}
+                          aria-label={t('library.saveWord')}
+                          title={t('saveToLibrary')}
+                        >
+                          <img
+                            src={addIcon}
+                            alt=""
+                            width={15}
+                            height={15}
+                            className="copy-asset-icon explorer-add-icon"
+                          />
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )}
+
+        <div className="session-detail-actions">
+          {session.status === 'in-progress' && (
+            <>
+              <button type="button" className="add-button" onClick={() => onContinue(session.id)}>
+                {t('sessions.continue')}
+              </button>
+              <button type="button" className="text-link delete-link" onClick={() => onAbandon(session.id)}>
+                {t('sessions.abandon')}
+              </button>
+            </>
+          )}
+          <button type="button" className="text-link delete-link" onClick={() => setPendingDelete(true)}>
+            {t('sessions.delete')}
+          </button>
+        </div>
+      </div>
+      <ConfirmDialog
+        open={pendingDelete}
+        title={t('sessions.delete')}
+        message={t('sessions.confirmDeleteSelected', { count: 1 })}
+        confirmLabel={t('common.delete')}
+        cancelLabel={t('common.cancel')}
+        tone="danger"
+        onConfirm={() => {
+          onDelete(session.id)
+          setPendingDelete(false)
+        }}
+        onCancel={() => setPendingDelete(false)}
+      />
+    </>
+  )
+}
+
+function SessionsPage({
+  sessions,
+  words,
+  scores,
+  goals,
+  selectedSessionId,
+  statusFilter,
+  onSelectSession,
+  onStatusFilterChange,
+  onContinue,
+  onAbandon,
+  onDeleteSessions,
+  onDeleteAllSessions,
+  onStart,
+}: SessionsPageProps) {
+  const completedCount = sessions.filter((session) => session.status === 'completed').length
+  const inProgressCount = sessions.filter((session) => session.status === 'in-progress').length
+  const abandonedCount = sessions.filter((session) => session.status === 'abandoned').length
+  const t = useI18n()
+  const locale = useLocale()
+  const [selectedSessionIds, setSelectedSessionIds] = useState<string[]>([])
+  const [pendingDelete, setPendingDelete] = useState<'selected' | 'all' | null>(null)
+
+  const tabs: SessionTab[] = [
+    { id: 'all', labelKey: 'sessions.tab.all', count: sessions.length },
+    { id: 'completed', labelKey: 'sessions.tab.completed', count: completedCount },
+    { id: 'in-progress', labelKey: 'sessions.tab.inProgress', count: inProgressCount },
+    { id: 'abandoned', labelKey: 'sessions.tab.abandoned', count: abandonedCount },
+  ]
+
+  const visibleSessions = useMemo(
+    () => sortSessionsForDisplay(filterSessionsByStatus(sessions, statusFilter)),
+    [sessions, statusFilter],
+  )
+
+  const lastSessionId = useMemo(() => getLastSessionId(sessions), [sessions])
+
+  const allSelected = visibleSessions.length > 0 && selectedSessionIds.length === visibleSessions.length
+
+  useEffect(() => {
+    setSelectedSessionIds((current) => current.filter((id) => visibleSessions.some((session) => session.id === id)))
+  }, [visibleSessions])
+
+  function toggleSessionSelection(sessionId: string) {
+    setSelectedSessionIds((current) => (
+      current.includes(sessionId)
+        ? current.filter((id) => id !== sessionId)
+        : [...current, sessionId]
+    ))
+  }
+
+  function toggleAllSessions() {
+    setSelectedSessionIds(allSelected ? [] : visibleSessions.map((session) => session.id))
+  }
+
+  function handleDeleteSelected() {
+    if (!selectedSessionIds.length) return
+    setPendingDelete('selected')
+  }
+
+  function handleDeleteAll() {
+    if (!sessions.length) return
+    setPendingDelete('all')
+  }
+
+  function confirmPendingDelete() {
+    if (pendingDelete === 'selected') {
+      onDeleteSessions(selectedSessionIds)
+      setSelectedSessionIds([])
+    } else if (pendingDelete === 'all') {
+      onDeleteAllSessions()
+      setSelectedSessionIds([])
+    }
+    setPendingDelete(null)
+  }
+
+  return (
+    <section className="sessions-page">
+      <div className="page-heading">
+        <div>
+          <p className="eyebrow">{t('sessions.eyebrow')}</p>
+          <h1>{t('sessions.title')} <span>{t('sessions.totalN', { count: sessions.length })}</span></h1>
+          <p className="settings-description">{t('sessions.subtitle')}</p>
+        </div>
+        <div className="sessions-heading-actions">
+          {sessions.length > 0 && (
+            <button type="button" className="text-link delete-link" onClick={handleDeleteAll}>{t('sessions.deleteAll')}</button>
+          )}
+          <button type="button" className="add-button" onClick={onStart}>＋ {t('sessions.new')}</button>
+        </div>
+      </div>
+
+      <LearningStatsPanel sessions={sessions} words={words} scores={scores} goals={goals} />
+
+      <div className="sessions-summary">
+        <button type="button" className={statusFilter === 'all' ? 'is-active' : ''} onClick={() => onStatusFilterChange('all')}>
+          <strong>{sessions.length}</strong>
+          <span>{t('sessions.total')}</span>
+        </button>
+        <button type="button" className={statusFilter === 'completed' ? 'is-active' : ''} onClick={() => onStatusFilterChange('completed')}>
+          <strong>{completedCount}</strong>
+          <span>{t('sessions.completed')}</span>
+        </button>
+        <button type="button" className={statusFilter === 'in-progress' ? 'is-active' : ''} onClick={() => onStatusFilterChange('in-progress')}>
+          <strong>{inProgressCount}</strong>
+          <span>{t('sessions.inProgress')}</span>
+        </button>
+        <button type="button" className={statusFilter === 'abandoned' ? 'is-active' : ''} onClick={() => onStatusFilterChange('abandoned')}>
+          <strong>{abandonedCount}</strong>
+          <span>{t('sessions.abandoned')}</span>
+        </button>
+      </div>
+
+      <div className="sessions-tabs" role="tablist" aria-label={t('sessions.title')}>
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={statusFilter === tab.id}
+            className={statusFilter === tab.id ? 'active' : ''}
+            onClick={() => onStatusFilterChange(tab.id)}
+          >
+            {t(tab.labelKey)}
+            <span>{tab.count}</span>
+          </button>
+        ))}
+      </div>
+
+      {sessions.length > 0 && (
+        <div className="sessions-toolbar">
+          <label className="selection-count">
+            <input
+              type="checkbox"
+              checked={allSelected}
+              onChange={toggleAllSessions}
+              aria-label={t('sessions.selectAll')}
+            />
+            {t('sessions.selected', { count: selectedSessionIds.length })}
+          </label>
+          {selectedSessionIds.length > 0 && (
+            <button type="button" className="sessions-action delete" onClick={handleDeleteSelected}>
+              {t('sessions.deleteSelected')}
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="sessions-table">
+        {visibleSessions.length > 0 && (
+          <div className="sessions-table-head" aria-hidden="true">
+            <span />
+            <span>{t('sessions.col.session')}</span>
+            <span>{t('sessions.col.type')}</span>
+            <span>{t('sessions.col.words')}</span>
+            <span>{t('sessions.col.accuracy')}</span>
+            <span>{t('sessions.col.date')}</span>
+            <span>{t('sessions.col.status')}</span>
+          </div>
+        )}
+
+        {visibleSessions.length ? visibleSessions.map((session) => {
+          const progress = sessionProgress(session)
+          const modeMeta = sessionModeMeta(session.type)
+          const knownWordCount = session.wordIds.filter((id) => words.some((word) => word.id === id)).length
+
+          return (
+            <article
+              className={`session-table-row${selectedSessionId === session.id ? ' is-selected' : ''}${session.status === 'in-progress' ? ' is-active' : ''}`}
+              key={session.id}
+              tabIndex={0}
+              onClick={() => onSelectSession(session.id)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  onSelectSession(session.id)
+                }
+              }}
+            >
+              <input
+                type="checkbox"
+                className="session-select"
+                checked={selectedSessionIds.includes(session.id)}
+                onClick={(event) => event.stopPropagation()}
+                onChange={() => toggleSessionSelection(session.id)}
+                aria-label={t('aria.selectSession', { title: session.title })}
+              />
+              <div className="session-table-session">
+                <span className={`session-type-icon session-type-icon--${sessionModeSlug(session.type)}`} aria-hidden="true">
+                  {modeMeta?.icon ?? '▤'}
+                </span>
+                <div className="session-copy">
+                  <div className="session-copy-title">
+                    <strong>{session.title}</strong>
+                    {session.id === lastSessionId && (
+                      <span className="session-last-badge">{t('sessions.lastSession')}</span>
+                    )}
+                  </div>
+                  <span>{sessionPoolLabel(session, t)}</span>
+                </div>
+              </div>
+              <span className={`session-type-pill session-type-pill--${sessionModeSlug(session.type)}`}>
+                {t(studyModeTitleKey(session.type))}
+              </span>
+              <span className="session-table-words">{progress.answered}/{progress.total}</span>
+              <div className="session-accuracy-cell">
+                <div className="session-accuracy-bar" aria-hidden="true">
+                  <span style={{ width: `${progress.answered ? progress.accuracy : 0}%` }} />
+                </div>
+                <span>{progress.answered ? `${progress.accuracy}%` : '—'}</span>
+              </div>
+              <span className="session-table-date">{formatDate(session.updatedAt, locale)}</span>
+              <div className="session-table-status">
+                <span className={`session-status ${session.status}`}>{t(`sessionStatus.${session.status}` as MessageKey)}</span>
+                {session.status === 'in-progress' ? (
+                  <div className="session-row-actions">
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        onContinue(session.id)
+                      }}
+                    >
+                      {t('sessions.continue')}
+                    </button>
+                    <button
+                      type="button"
+                      className="text-link delete-link"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        onAbandon(session.id)
+                      }}
+                    >
+                      {t('sessions.abandon')}
+                    </button>
+                  </div>
+                ) : (
+                  <span className="session-result">{t('sessions.result', { accuracy: progress.accuracy, count: knownWordCount })}</span>
+                )}
+              </div>
+            </article>
+          )
+        }) : sessions.length ? (
+          <div className="empty-state">
+            <span className="empty-icon">◴</span>
+            <h2>{t('sessions.emptyFilter')}</h2>
+          </div>
+        ) : (
+          <div className="empty-state">
+            <span className="empty-icon">◴</span>
+            <h2>{t('sessions.emptyTitle')}</h2>
+            <p>{t('sessions.emptyBody')}</p>
+          </div>
+        )}
+      </div>
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title={pendingDelete === 'all' ? t('sessions.deleteAll') : t('sessions.deleteSelected')}
+        message={pendingDelete === 'all'
+          ? t('sessions.confirmDeleteAll', { count: sessions.length })
+          : t('sessions.confirmDeleteSelected', { count: selectedSessionIds.length })}
+        confirmLabel={t('common.delete')}
+        cancelLabel={t('common.cancel')}
+        tone="danger"
+        onConfirm={confirmPendingDelete}
+        onCancel={() => setPendingDelete(null)}
+      />
+    </section>
   )
 }
 
@@ -4399,6 +6498,7 @@ type WordRowProps = {
   isSelected: boolean
   isChecked: boolean
   isReorderFlash?: boolean
+  maturity: WordMaturity
   onSelect: () => void
   onToggleChecked: () => void
   onToggleFavorite: () => void
@@ -4418,6 +6518,7 @@ function WordRow({
   isSelected,
   isChecked,
   isReorderFlash = false,
+  maturity,
   onSelect,
   onToggleChecked,
   onToggleFavorite,
@@ -4473,7 +6574,7 @@ function WordRow({
             <StarButton favorite={word.favorite} stopPropagation onToggle={onToggleFavorite} ariaLabel={t('aria.toggleFavorite')} />
           </div>
         </div>
-        <h3>{word.word} <CefrBadge level={resolveCefrLevel(word.word, word.cefr)} /> <TtsButton text={word.word} settings={ttsSettings} compact /></h3>
+        <h3>{word.word} <CefrBadge level={resolveCefrLevel(word.word, word.cefr)} /> <MaturityBadge level={maturity} compact /> <TtsButton text={word.word} settings={ttsSettings} compact /></h3>
         <p>{displayedMeaning(word, ttsSettings.targetLanguage)}</p>
         <div className="card-footer">
           {word.source && <span className="card-source"><SourceLogo source={word.source} /> {word.source}</span>}
@@ -4515,8 +6616,19 @@ function WordRow({
         onChange={onToggleChecked}
         aria-label={t('aria.selectWord', { word: word.word })}
       />
-      <div className="word-cell"><strong>{word.word}</strong><TtsButton text={word.word} settings={ttsSettings} compact /></div>
-      <CefrBadge level={resolveCefrLevel(word.word, word.cefr)} />
+      <div className="word-cell">
+        <div className="word-cell-title">
+          <strong>{word.word}</strong>
+          <TtsButton text={word.word} settings={ttsSettings} compact />
+        </div>
+        <p className="word-cell-meaning" title={displayedMeaning(word, ttsSettings.targetLanguage)}>
+          {displayedMeaning(word, ttsSettings.targetLanguage) || '—'}
+        </p>
+      </div>
+      <div className="word-meta-badges">
+        <CefrBadge level={resolveCefrLevel(word.word, word.cefr)} />
+        <MaturityBadge level={maturity} compact />
+      </div>
       <span className="source-cell">
         {word.source && <><span className={`source-icon ${sourceLogoClass(word.source)}`}><SourceLogo source={word.source} /></span>{word.source}</>}
       </span>

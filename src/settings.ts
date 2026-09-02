@@ -10,6 +10,7 @@ export type UserSettings = {
   ttsAccent: TtsAccent
   playbackSpeed: number
   pronunciationVolume: number
+  dailyGoalWords: number
 }
 
 export const SETTINGS_STORAGE_KEY = 'wordlistener.settings.v1'
@@ -22,7 +23,10 @@ export const defaultSettings: UserSettings = {
   ttsAccent: 'US',
   playbackSpeed: 1,
   pronunciationVolume: 0.8,
+  dailyGoalWords: 10,
 }
+
+export const dailyGoalOptions = [5, 10, 15, 20, 30]
 
 export const languageOptions = ['English', 'Turkish', 'German', 'Spanish', 'French', 'Italian']
 export const siteLanguageOptions: SiteLanguage[] = ['English', 'Turkish', 'French', 'German', 'Spanish', 'Italian']
@@ -50,6 +54,9 @@ export function loadSettings(): UserSettings {
       pronunciationVolume: isPronunciationVolume(candidate.pronunciationVolume)
         ? candidate.pronunciationVolume
         : defaultSettings.pronunciationVolume,
+      dailyGoalWords: isDailyGoal(candidate.dailyGoalWords)
+        ? candidate.dailyGoalWords
+        : defaultSettings.dailyGoalWords,
     }
   } catch {
     return defaultSettings
@@ -77,7 +84,18 @@ function isPlaybackSpeed(value: unknown): value is number {
   return playbackSpeedOptions.includes(value as number)
 }
 
+function isDailyGoal(value: unknown): value is number {
+  return typeof value === 'number' && dailyGoalOptions.includes(value)
+}
+
 function isPronunciationVolume(value: unknown): value is number {
   return pronunciationVolumeOptions.includes(value as number)
+}
+
+export function snapPronunciationVolume(value: number) {
+  const clamped = Math.min(1, Math.max(0, value))
+  return pronunciationVolumeOptions.reduce((best, option) => (
+    Math.abs(option - clamped) < Math.abs(best - clamped) ? option : best
+  ))
 }
 

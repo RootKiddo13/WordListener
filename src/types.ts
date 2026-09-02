@@ -26,6 +26,7 @@ export type WordRecord = {
   tags?: string[]
   origin?: WordOrigin
   intelligenceFetched?: boolean
+  ephemeral?: boolean
 }
 
 export type NewWordInput = Pick<WordRecord, 'word' | 'meaning' | 'source'> & {

@@ -12,9 +12,10 @@ type Button34Props = {
   value: string
   compact?: boolean
   stopPropagation?: boolean
+  disabled?: boolean
 }
 
-const Button34 = ({ value, stopPropagation = false }: Button34Props) => {
+const Button34 = ({ value, stopPropagation = false, disabled = false }: Button34Props) => {
   const [copied, setCopied] = useState(false)
   const t = useI18n()
 
@@ -22,6 +23,7 @@ const Button34 = ({ value, stopPropagation = false }: Button34Props) => {
 
   const handleCopy = async (event: MouseEvent<HTMLButtonElement>) => {
     if (stopPropagation) event.stopPropagation()
+    if (disabled || !value.trim()) return
 
     const didCopy = await copyText(value)
     if (!didCopy) return
@@ -35,7 +37,7 @@ const Button34 = ({ value, stopPropagation = false }: Button34Props) => {
       variant="outline"
       className="copy-icon-button"
       onClick={handleCopy}
-      disabled={copied}
+      disabled={copied || disabled || !value.trim()}
       aria-label={copied ? t('copy.copied') : t('copy.copy', { value })}
       title={copied ? t('copy.copied') : t('copy.copy', { value })}
     >
