@@ -28,7 +28,9 @@
     "https://*.workers.dev/*",
     "http://localhost:5173/*",
     "http://127.0.0.1:5173/*",
-    "https://translate.google.com/*"
+    "https://translate.google.com/*",
+    "https://youtube.com/*",
+    "https://*.youtube.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -36,8 +38,25 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["translate-engine.js", "content-script.js", "quick-translate.js"],
+      "js": [
+        "translate-engine.js",
+        "content-script.js",
+        "quick-translate.js",
+        "flow-utils.js",
+        "flow-captions.js",
+        "flow-alignment.js",
+        "flow-translation.js",
+        "flow-session.js",
+        "flow-ui.js",
+        "flow.js"
+      ],
       "run_at": "document_end"
+    },
+    {
+      "matches": ["https://youtube.com/*", "https://*.youtube.com/*"],
+      "js": ["flow-page-bridge.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
     }
   ],
   "web_accessible_resources": [
@@ -58,6 +77,12 @@
         "default": "Alt+T"
       },
       "description": "Quick Translate panelini açar"
+    },
+    "flow-toggle": {
+      "suggested_key": {
+        "default": "Alt+Shift+F"
+      },
+      "description": "WordListener Flow'u açar/kapatır"
     }
   }
 }

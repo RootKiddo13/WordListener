@@ -9,7 +9,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             request.translation,
             request.alternatives,
             request.translationStatus,
-            request.translationError
+            request.translationError,
+            request.videoSource
         )
         .then((result) => sendResponse({ success: true, ...result }))
         .catch(err => {
@@ -201,9 +202,31 @@ chrome.commands.onCommand.addListener((command) => {
             );
         });
     }
+
+    if (command === "flow-toggle") {
+        chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+            const tab = tabs && tabs[0];
+            if (!tab || typeof tab.id !== 'number') return;
+
+            chrome.tabs.sendMessage(
+                tab.id,
+                { action: 'toggleFlow' },
+                { frameId: 0 },
+                () => {
+                    if (chrome.runtime.lastError) {
+                        console.warn(
+                            'WordListener Flow: message delivery failed:',
+                            chrome.runtime.lastError.message
+                        );
+                    }
+                }
+            );
+        });
+    }
 });
 
 const STORAGE_KEY = 'wordListenerWords';
+const EXAMPLE_FALLBACK = 'Bu kelime için örnek cümle bulunamadı.';
 
 function normalizeWord(w) {
     return (w || '').trim().toLowerCase();
@@ -254,18 +277,36 @@ function collectExamplesFromDictionaryData(data) {
 
 async function getExampleSentence(word) {
     const w = (word || '').trim();
-    const fallback = 'Bu kelime için örnek cümle bulunamadı.';
-    if (!w) return fallback;
+    if (!w) return EXAMPLE_FALLBACK;
     try {
         const url = `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(w)}`;
-        const res = await fetch(url);
-        if (!res.ok) return fallback;
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 4000);
+        const res = await fetch(url, { signal: controller.signal });
+        clearTimeout(timeoutId);
+        if (!res.ok) return EXAMPLE_FALLBACK;
         const data = await res.json().catch(() => null);
         const list = collectExamplesFromDictionaryData(data);
-        if (!list.length) return fallback;
+        if (!list.length) return EXAMPLE_FALLBACK;
         return list[Math.floor(Math.random() * list.length)];
     } catch {
-        return fallback;
+        return EXAMPLE_FALLBACK;
+    }
+}
+
+async function enrichSavedExample(word) {
+    try {
+        const example = await getExampleSentence(word);
+        if (!example || example === EXAMPLE_FALLBACK) return;
+
+        const words = await getStoredWords();
+        const row = words.find((candidate) => normalizeWord(candidate.word) === normalizeWord(word));
+        if (!row || (row.example && row.example !== EXAMPLE_FALLBACK)) return;
+
+        row.example = example;
+        await setStoredWords(words);
+    } catch (err) {
+        console.warn('WordListener example enrichment failed:', err);
     }
 }
 
@@ -278,7 +319,8 @@ async function kelimeyiGonder(
     translation = '',
     alternatives = [],
     translationStatus = '',
-    translationError = ''
+    translationError = '',
+    videoSource = null
 ) {
     const trimmed = (kelime || '').trim();
     if (!trimmed) throw new Error('Kaydedilecek kelime boş olamaz.');
@@ -297,13 +339,6 @@ async function kelimeyiGonder(
             || (!translationStatus && !!translation && translation !== 'Çeviri alınamadı');
         const meaning = isTranslationSuccessful ? translation : 'Çeviri alınamadı';
         const savedTranslationStatus = isTranslationSuccessful ? 'ok' : 'failed';
-        let example;
-        try {
-            example = await getExampleSentence(trimmed);
-        } catch {
-            example = 'Bu kelime için örnek cümle bulunamadı.';
-        }
-
         // Extract domain from URL for cleaner display
         let domain = '';
         if (sourceUrl) {
@@ -318,7 +353,7 @@ async function kelimeyiGonder(
         const newRow = {
             word: trimmed,
             meaning,
-            example: example || 'Bu kelime için örnek cümle bulunamadı.',
+            example: EXAMPLE_FALLBACK,
             sourceUrl: sourceUrl || '',
             sourceSentence: sourceSentence || '',
             is_favorite: !!isFavorite,
@@ -328,6 +363,7 @@ async function kelimeyiGonder(
                 ? (translationError || 'Çeviri servisi geçerli bir yanıt vermedi.')
                 : '',
             translationFailedAt: savedTranslationStatus === 'failed' ? Date.now() : null,
+            ...(videoSource && typeof videoSource === 'object' ? { videoSource } : {}),
             created_at: Date.now()
         };
 
@@ -335,6 +371,7 @@ async function kelimeyiGonder(
         await setStoredWords(words);
         console.log(`"${trimmed}" WordListener'a kaydedildi (Favori: ${!!isFavorite}). Kaynak: ${domain || 'Bilinmiyor'}`);
         ikonAnimasyonu();
+        void enrichSavedExample(trimmed);
         return { translationStatus: savedTranslationStatus };
     } catch (err) {
         console.error('WordListener kayıt hatası:', err);

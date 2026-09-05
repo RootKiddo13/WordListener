@@ -5,6 +5,8 @@
   "scripts": {
     "build:word-db": "node scripts/word-db/build.mjs",
     "build:word-db:enrich": "node scripts/word-db/build.mjs --enrich",
-    "build:word-db:deploy": "node scripts/word-db/build.mjs --deploy"
+    "build:word-db:deploy": "node scripts/word-db/build.mjs --deploy",
+    "test:flow": "node --test tests/flow.test.mjs",
+    "test:flow:gate": "node --test tests/flow.test.mjs"
   }
 }

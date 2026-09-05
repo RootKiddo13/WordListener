@@ -21,13 +21,80 @@
                         || message?.type !== 'GET_EXTENSION_WORDS'
                     ) return;
 
-                    chrome.storage.local.get(['wordListenerWords'], (result) => {
+                    const respond = (words, error) => {
                         window.postMessage({
                             source: 'wordlistener-extension',
                             type: 'EXTENSION_WORDS_RESPONSE',
                             requestId: message.requestId,
-                            words: Array.isArray(result.wordListenerWords) ? result.wordListenerWords : [],
+                            words: Array.isArray(words) ? words : [],
+                            ...(error ? { error } : {})
                         }, window.location.origin);
+                    };
+
+                    // Extension yeniden yüklendiyse bu content script "yetim" kalır:
+                    // chrome.* API'leri çalışmaz ama postMessage atabilir. Sessiz
+                    // timeout yerine web tarafına net bir hata kodu dönüyoruz.
+                    if (!chrome.runtime?.id) {
+                        respond([], 'reloaded');
+                        return;
+                    }
+
+                    try {
+                        chrome.storage.local.get(['wordListenerWords'], (result) => {
+                            if (chrome.runtime.lastError) {
+                                respond([], 'storage');
+                                return;
+                            }
+                            respond(result.wordListenerWords);
+                        });
+                    } catch {
+                        respond([], 'reloaded');
+                    }
+                });
+
+                // Web uygulaması, extension'ın çeviri motorunu (cache → Azure
+                // proxy → MyMemory) kullanabilsin diye köprü: böylece web'de
+                // ayrıca proxy yapılandırmaya gerek kalmadan aynı kalite alınır.
+                window.addEventListener('message', (event) => {
+                    const message = event.data;
+                    if (
+                        event.source !== window
+                        || message?.source !== 'wordlistener-web'
+                        || message?.type !== 'TRANSLATE_TEXT'
+                    ) return;
+
+                    const respond = (payload) => {
+                        window.postMessage({
+                            source: 'wordlistener-extension',
+                            type: 'TRANSLATE_TEXT_RESPONSE',
+                            requestId: message.requestId,
+                            ...payload
+                        }, window.location.origin);
+                    };
+
+                    if (!chrome.runtime?.id) {
+                        respond({ ok: false, error: 'reloaded' });
+                        return;
+                    }
+
+                    const engine = window.WL && window.WL.Translate;
+                    if (!engine || typeof engine.translate !== 'function') {
+                        respond({ ok: false, error: 'unavailable' });
+                        return;
+                    }
+
+                    Promise.resolve(engine.translate({
+                        text: String(message.text || ''),
+                        sourceLanguage: String(message.sourceLanguage || 'en'),
+                        targetLanguage: String(message.targetLanguage || 'tr')
+                    })).then((result) => {
+                        if (result?.ok && result.translation) {
+                            respond({ ok: true, translation: result.translation, provider: result.provider || 'extension' });
+                        } else {
+                            respond({ ok: false, error: result?.error || 'failed' });
+                        }
+                    }).catch((error) => {
+                        respond({ ok: false, error: error?.message || 'failed' });
                     });
                 });
 
