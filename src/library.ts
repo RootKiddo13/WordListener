@@ -1,6 +1,6 @@
-import type { InboxStatus, NewWordInput, WordOrigin, WordRecord } from './types'
+import type { CaptureSource, InboxStatus, NewWordInput, VideoSource, WordOrigin, WordRecord } from './types'
 import { normalizeWordIntelligence } from './intelligence'
-import { formatMeaningText, meaningEchoesWord } from './meaning'
+import { formatMeaningText, isMeaningFallback, meaningEchoesWord } from './meaning'
 
 export function parseAddedAt(value: string) {
   if (/^\d+$/.test(value)) return new Date(Number(value))
@@ -352,8 +352,34 @@ export function mergeExtensionWords(existingWords: WordRecord[], rawWords: unkno
     if (existingIndex >= 0) {
       const existingWord = words[existingIndex]
       const nextSource = existingWord.source || extensionWord.source
-      if (existingWord.origin !== 'extension' || existingWord.source !== nextSource) {
-        words[existingIndex] = { ...existingWord, origin: 'extension', source: nextSource }
+      const nextVideoSource = existingWord.videoSource || extensionWord.videoSource
+      // Backfill content that earlier imports left as placeholders: a re-sync
+      // should repair meaning/examples once the extension has real data.
+      const incomingMeaning = isPlaceholderMeaning(extensionWord.meaning) ? '' : extensionWord.meaning
+      const nextMeaning = isPlaceholderMeaning(existingWord.meaning) && incomingMeaning
+        ? incomingMeaning
+        : existingWord.meaning
+      const nextTranslation = existingWord.translation?.trim()
+        ? existingWord.translation
+        : extensionWord.translation
+      const nextExamples = existingWord.examples.length ? existingWord.examples : extensionWord.examples
+      if (
+        existingWord.origin !== 'extension'
+        || existingWord.source !== nextSource
+        || existingWord.videoSource !== nextVideoSource
+        || existingWord.meaning !== nextMeaning
+        || existingWord.translation !== nextTranslation
+        || existingWord.examples !== nextExamples
+      ) {
+        words[existingIndex] = {
+          ...existingWord,
+          origin: 'extension',
+          source: nextSource,
+          meaning: nextMeaning,
+          translation: nextTranslation,
+          examples: nextExamples,
+          ...(nextVideoSource ? { videoSource: nextVideoSource } : {}),
+        }
         updatedIds.push(words[existingIndex].id)
       }
       continue
@@ -468,22 +494,65 @@ function sourceFromUrl(value: unknown) {
   }
 }
 
+function normalizeVideoSource(value: unknown): VideoSource | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const row = value as Record<string, unknown>
+  const platform = typeof row.platform === 'string' ? row.platform.trim() : ''
+  if (!platform) return undefined
+
+  const timestamp = Number(row.timestampSeconds)
+  return {
+    platform,
+    videoId: typeof row.videoId === 'string' ? row.videoId : undefined,
+    videoUrl: typeof row.videoUrl === 'string' ? row.videoUrl : undefined,
+    title: typeof row.title === 'string' ? row.title : undefined,
+    timestampSeconds: Number.isFinite(timestamp) ? timestamp : undefined,
+    cueText: typeof row.cueText === 'string' ? row.cueText : undefined,
+  }
+}
+
+/** Determines which surface a word was captured from, for the Library badge. */
+export function captureSourceOf(word: Pick<WordRecord, 'origin' | 'videoSource'>): CaptureSource {
+  if (word.videoSource && typeof word.videoSource.platform === 'string' && word.videoSource.platform) {
+    return 'flow'
+  }
+  return word.origin === 'extension' ? 'extension' : 'web'
+}
+
+function isPlaceholderMeaning(value: string) {
+  return !value.trim() || isMeaningFallback(value)
+}
+
 function normalizeExtensionWord(value: unknown): WordRecord | null {
   if (!value || typeof value !== 'object') return null
   const row = value as Record<string, unknown>
   const word = typeof row.word === 'string' ? row.word.trim() : ''
   if (!word) return null
 
-  const examples = Array.isArray(row.examples)
+  const rawExamples = Array.isArray(row.examples)
     ? row.examples.filter((example): example is string => typeof example === 'string')
     : typeof row.example === 'string' && row.example.trim()
       ? [row.example.trim()]
       : []
-  const meaning = typeof row.meaning === 'string'
+  const examples = rawExamples.filter((example) => example.trim() && !isMeaningFallback(example))
+
+  // The sentence the word was captured from (Flow subtitle cue or page
+  // selection) is the most authentic example available — surface it first.
+  const sourceSentence = typeof row.sourceSentence === 'string' ? row.sourceSentence.trim() : ''
+  if (sourceSentence && !isMeaningFallback(sourceSentence)
+    && !examples.some((example) => example.trim().toLocaleLowerCase() === sourceSentence.toLocaleLowerCase())) {
+    examples.unshift(sourceSentence)
+  }
+
+  const rawMeaning = typeof row.meaning === 'string'
     ? row.meaning.trim()
     : typeof row.translation === 'string'
       ? row.translation.trim()
       : ''
+  const meaning = isMeaningFallback(rawMeaning) ? '' : rawMeaning
+  const rawTranslation = typeof row.translation === 'string' ? row.translation.trim() : meaning
+  const translation = isMeaningFallback(rawTranslation) ? '' : rawTranslation
+  const videoSource = normalizeVideoSource(row.videoSource)
   const createdAt = typeof row.created_at === 'number'
     ? localDateStamp(new Date(row.created_at))
     : typeof row.created_at === 'string' && row.created_at
@@ -498,8 +567,10 @@ function normalizeExtensionWord(value: unknown): WordRecord | null {
     cefr: isCefrLevel(row.cefr) ? row.cefr : 'B1',
     source: sourceFromUrl(row.sourceUrl),
     addedAt: createdAt,
-    meaning: meaning || 'Meaning imported from WordListener extension.',
-    translation: typeof row.translation === 'string' ? row.translation : meaning,
+    // No fabricated fallback here: an empty meaning lets the app's own
+    // translation pipeline fill in the real meaning of the word.
+    meaning,
+    translation,
     detailedMeaning: typeof row.detailedMeaning === 'string' ? row.detailedMeaning : '',
     otherMeanings: [],
     examples,
@@ -510,6 +581,7 @@ function normalizeExtensionWord(value: unknown): WordRecord | null {
     inboxStatus: 'new',
     tags: Array.isArray(row.tags) ? row.tags.filter((tag): tag is string => typeof tag === 'string') : [],
     origin: 'extension',
+    ...(videoSource ? { videoSource } : {}),
   })
 }
 

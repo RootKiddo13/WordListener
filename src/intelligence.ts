@@ -1,7 +1,26 @@
-import { migrateMeaningFields } from './meaning'
+import { isMeaningFallback, migrateMeaningFields } from './meaning'
 import type { WordRecord } from './types'
 
-export function normalizeWordIntelligence(word: WordRecord): WordRecord {
+function withoutJunkEntries(record: Record<string, string> | undefined): Record<string, string> {
+  return Object.fromEntries(Object.entries(record ?? {}).filter(([, value]) => !isMeaningFallback(value)))
+}
+
+function scrubPlaceholderJunk(word: WordRecord): WordRecord {
+  const meaningJunk = isMeaningFallback(word.meaning)
+  const detailedJunk = isMeaningFallback(word.detailedMeaning)
+  return {
+    ...word,
+    meaning: meaningJunk ? '' : word.meaning,
+    meaningTranslations: meaningJunk ? {} : withoutJunkEntries(word.meaningTranslations),
+    detailedMeaning: detailedJunk ? '' : word.detailedMeaning,
+    detailedMeaningTranslations: detailedJunk ? {} : withoutJunkEntries(word.detailedMeaningTranslations),
+    translation: isMeaningFallback(word.translation) ? '' : word.translation,
+    examples: word.examples.filter((example) => !isMeaningFallback(example)),
+  }
+}
+
+export function normalizeWordIntelligence(rawWord: WordRecord): WordRecord {
+  const word = scrubPlaceholderJunk(rawWord)
   const migrated = migrateMeaningFields({
     ...word,
     pronunciation: word.pronunciation.trim(),

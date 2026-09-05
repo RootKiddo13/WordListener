@@ -3,6 +3,7 @@ import { fetchWordIntelligence, needsDictionaryEnrichment } from './dictionary'
 import { normalizeWordIntelligence } from './intelligence'
 import {
   applyManualOrder,
+  captureSourceOf,
   createWordRecord,
   loadManualOrder,
   loadLibrary,
@@ -37,7 +38,7 @@ import {
   type SiteLanguage,
   type UserSettings,
 } from './settings'
-import type { InboxStatus, WordRecord } from './types'
+import type { CaptureSource, InboxStatus, WordRecord } from './types'
 import { CopyButton } from './copy-actions'
 import { TtsButton, playTts, stopTts } from './tts'
 import trashRedIcon from './assets/trash-red.png'
@@ -53,6 +54,7 @@ import settingsIcon from './assets/settings-icon.png'
 import importExportIcon from './assets/import-export-icon.svg'
 import logoIcon from './assets/logo-icon.png'
 import extensionIcon from './assets/extension-icon.png'
+import flowIcon from './assets/flow-icon.png'
 import moveUpIcon from './assets/move-up-icon.png'
 import moveDownIcon from './assets/move-down-icon.png'
 import addIcon from './assets/add-icon.png'
@@ -102,6 +104,7 @@ import {
   displayedMeaning,
   displayedOtherMeanings,
   formatMeaningText,
+  isMeaningFallback,
   studySpellingPrompt,
   needsDetailedMeaningTranslation,
   needsMeaningTranslation,
@@ -116,7 +119,7 @@ import { prepareCatalogStudyPool } from './lib/catalog-study'
 import { filterStudyPoolWords, normalizeCefrLevels, resolvePoolWords } from './lib/study-pool'
 import { getPassageById, difficultyToCefr, passageQuestionId, passagesForLevels, pickPassage, loadListeningCatalog, LISTENING_DIFFICULTIES, type ListeningDifficulty } from './lib/listening-passages'
 import { PassageListeningSession } from './components/PassageListeningSession'
-import { requestExtensionWords } from './extension-bridge'
+import { ExtensionBridgeError, requestExtensionWords } from './extension-bridge'
 import { I18nProvider, createTranslator, languageLabelKey, localeTag, useI18n, useLocale, type MessageKey } from './i18n'
 import { SiGithub, SiX, SiYoutube } from 'react-icons/si'
 import { BotIcon, ChevronLeft, ChevronRight, Shuffle, Sparkles } from 'lucide-react'
@@ -173,6 +176,7 @@ import '@fontsource-variable/instrument-sans'
 import './styles.css'
 
 type ViewMode = 'list' | 'grid'
+type OriginFilter = 'all' | 'extension' | 'flow'
 type Page = 'library' | 'detail' | 'explorer' | 'learning' | 'study' | 'sessions' | 'translator' | 'settings' | 'import-export' | 'auth'
 type InboxTab = 'new' | 'later'
 type DateFilter = 'all' | '7' | '30' | 'older'
@@ -256,6 +260,22 @@ function sourceLogoClass(source: string) {
   return 'source-site'
 }
 
+const ORIGIN_BADGE_LABEL: Record<CaptureSource, MessageKey> = {
+  flow: 'origin.flow',
+  extension: 'origin.extension',
+  web: 'origin.web',
+}
+
+function OriginBadge({ source, t }: { source: CaptureSource; t: (key: MessageKey) => string }) {
+  const label = t(ORIGIN_BADGE_LABEL[source])
+  return (
+    <span className={`origin-badge origin-badge--${source}`} title={label}>
+      {source === 'flow' && <img src={flowIcon} alt="" className="origin-badge__icon" />}
+      {label}
+    </span>
+  )
+}
+
 function buildExplorerPreviewWord(word: string): WordRecord {
   const featured = findExplorerEntry(word)
   const catalog = getCatalogEntry(word)
@@ -293,7 +313,7 @@ function App() {
   const [search, setSearch] = useState('')
   const [libraryFilter, setLibraryFilter] = useState<'all' | 'favorites' | 'archived'>('all')
   const [cefrFilter, setCefrFilter] = useState('All')
-  const [originFilter, setOriginFilter] = useState<'all' | 'extension'>('all')
+  const [originFilter, setOriginFilter] = useState<OriginFilter>('all')
   const [extensionLoading, setExtensionLoading] = useState(false)
   const [extensionError, setExtensionError] = useState('')
   const [sourceFilter, setSourceFilter] = useState('All')
@@ -635,7 +655,7 @@ function App() {
       const matchesTag = tagFilter === 'All' || (word.tags ?? []).includes(tagFilter)
       const matchesLearning = learningFilter === 'All' || (word.inboxStatus ?? 'dismissed') === learningFilter
       const matchesDate = matchesDateFilter(word.addedAt, dateFilter)
-      const matchesOrigin = originFilter === 'all' || word.origin === 'extension'
+      const matchesOrigin = originFilter === 'all' || captureSourceOf(word) === originFilter
       const wordCefr = resolveCefrLevel(word.word, word.cefr)
       const matchesCefr = cefrFilter === 'All' || wordCefr === cefrFilter
 
@@ -1195,11 +1215,11 @@ function App() {
     const targetLanguage = settings.targetLanguage
     const ids = meaningScopeKey ? meaningScopeKey.split('|') : []
     if (!ids.length || targetLanguage === 'English') return
-    let cancelled = false
+    const controller = new AbortController()
 
     void (async () => {
       for (const id of ids) {
-        if (cancelled) return
+        if (controller.signal.aborted) return
         const word = wordsRef.current.find((candidate) => candidate.id === id)
         if (!word) continue
         const sourceLanguage = 'English'
@@ -1214,12 +1234,19 @@ function App() {
               text: word.word,
               sourceLanguage,
               targetLanguage,
+              signal: controller.signal,
             })
-            if (cancelled) return
+            if (controller.signal.aborted) return
             const formatted = formatMeaningText(translated, targetLanguage)
             setWords((currentWords) => currentWords.map((current) => (
               current.id === word.id
-                ? withLocalizedMeaning({ ...current, translation: formatted }, targetLanguage, formatted)
+                ? withLocalizedMeaning({
+                  ...current,
+                  translation: formatted,
+                  // A fallback meaning must be replaced with the real one,
+                  // otherwise it keeps masking the translation in the UI.
+                  meaning: isMeaningFallback(current.meaning) ? formatted : current.meaning,
+                }, targetLanguage, formatted)
                 : current
             )))
           }
@@ -1230,8 +1257,9 @@ function App() {
               text: latest.detailedMeaning,
               sourceLanguage,
               targetLanguage,
+              signal: controller.signal,
             })
-            if (cancelled) return
+            if (controller.signal.aborted) return
             setWords((currentWords) => currentWords.map((current) => (
               current.id === word.id
                 ? { ...current, detailedMeaningTranslations: { ...current.detailedMeaningTranslations, [targetLanguage]: formatMeaningText(translated, targetLanguage) } }
@@ -1248,9 +1276,10 @@ function App() {
                 text: meaning,
                 sourceLanguage,
                 targetLanguage,
+                signal: controller.signal,
               }), targetLanguage))
             }
-            if (cancelled) return
+            if (controller.signal.aborted) return
             setWords((currentWords) => currentWords.map((current) => (
               current.id === word.id
                 ? { ...current, otherMeaningTranslations: { ...current.otherMeaningTranslations, [targetLanguage]: translatedMeanings } }
@@ -1258,7 +1287,7 @@ function App() {
             )))
           }
         } catch (error) {
-          if (cancelled) return
+          if (controller.signal.aborted) return
           if (import.meta.env.DEV) {
             console.warn('[WordListener] meaning translation failed', word.word, error)
           }
@@ -1267,7 +1296,7 @@ function App() {
     })()
 
     return () => {
-      cancelled = true
+      controller.abort()
     }
   }, [meaningScopeKey, settings.targetLanguage])
 
@@ -1477,7 +1506,7 @@ function App() {
     saveLearningGoals(resetGoals)
   }
 
-  async function syncExtensionWords() {
+  async function syncExtensionWords(options?: { keepFilter?: boolean; origin?: OriginFilter }) {
     setExtensionLoading(true)
     setExtensionError('')
     try {
@@ -1488,13 +1517,22 @@ function App() {
         ...result.importedIds,
         ...currentOrder.filter((id) => !result.importedIds.includes(id)),
       ])
-      setOriginFilter('extension')
+      if (!options?.keepFilter) setOriginFilter(options?.origin ?? 'extension')
       if (!extensionWords.length) setExtensionError(t('ext.none'))
     } catch (error: unknown) {
-      setExtensionError(error instanceof Error ? error.message : t('ext.fail'))
+      setExtensionError(error instanceof ExtensionBridgeError && error.code === 'reloaded' ? t('ext.reloaded') : t('ext.fail'))
     } finally {
       setExtensionLoading(false)
     }
+  }
+
+  function handleOriginFilterClick(next: Exclude<OriginFilter, 'all'>) {
+    if (originFilter === next) {
+      setOriginFilter('all')
+      return
+    }
+    setOriginFilter(next)
+    void syncExtensionWords({ keepFilter: true })
   }
 
   function updateInboxStatus(ids: string[], status: InboxStatus) {
@@ -2171,7 +2209,7 @@ function App() {
   const isExplorerPage = page === 'explorer'
   const isLibraryPage = page === 'library'
   const hasActiveLibraryFilters = libraryFilter === 'favorites' || libraryFilter === 'archived'
-    || originFilter === 'extension'
+    || originFilter !== 'all'
     || sourceFilter !== 'All'
     || tagFilter !== 'All'
     || learningFilter !== 'All'
@@ -2445,13 +2483,17 @@ function App() {
                     <button className={`filter-pill ${libraryFilter === 'archived' ? 'selected' : ''}`} onClick={() => setLibraryFilter((current) => current === 'archived' ? 'all' : 'archived')}>{t('filter.archived')}</button>
                     <button
                       className={`filter-pill ${originFilter === 'extension' ? 'selected' : ''}`}
-                      onClick={() => {
-                        if (originFilter === 'extension') setOriginFilter('all')
-                        else void syncExtensionWords()
-                      }}
+                      onClick={() => handleOriginFilterClick('extension')}
                       disabled={extensionLoading}
                     >
-                      {extensionLoading ? t('filter.syncing') : t('filter.fromExtension')}
+                      {t('filter.fromExtension')}
+                    </button>
+                    <button
+                      className={`filter-pill ${originFilter === 'flow' ? 'selected' : ''}`}
+                      onClick={() => handleOriginFilterClick('flow')}
+                      disabled={extensionLoading}
+                    >
+                      {t('filter.fromFlow')}
                     </button>
                   </div>
                   <div className="toolbar-filters-grid">
@@ -2593,19 +2635,13 @@ function App() {
               <button className={`filter-pill ${libraryFilter === 'archived' ? 'selected' : ''}`} onClick={() => setLibraryFilter((current) => current === 'archived' ? 'all' : 'archived')}>
                 {t('filter.archived')}
               </button>
-              <button className={`filter-pill filter-pill-extension ${originFilter === 'extension' ? 'selected' : ''}`} onClick={() => {
-                if (originFilter === 'extension') {
-                  setOriginFilter('all')
-                } else {
-                  void syncExtensionWords()
-                }
-              }} disabled={extensionLoading}>
-                {extensionLoading ? t('filter.syncing') : (
-                  <>
-                    <img src={extensionIcon} alt="" className="filter-asset-icon filter-asset-icon--mono" />
-                    {t('filter.fromExtension')}
-                  </>
-                )}
+              <button className={`filter-pill filter-pill-extension ${originFilter === 'extension' ? 'selected' : ''}`} onClick={() => handleOriginFilterClick('extension')} disabled={extensionLoading}>
+                <img src={extensionIcon} alt="" className="filter-asset-icon filter-asset-icon--mono" />
+                {t('filter.fromExtension')}
+              </button>
+              <button className={`filter-pill filter-pill-flow ${originFilter === 'flow' ? 'selected' : ''}`} onClick={() => handleOriginFilterClick('flow')} disabled={extensionLoading}>
+                <img src={flowIcon} alt="" className="filter-asset-icon filter-asset-icon--flow" />
+                {t('filter.fromFlow')}
               </button>
               <FilterMenu
                 menuId="library-cefr"
@@ -2641,6 +2677,16 @@ function App() {
             </div>
 
             <div className="control-actions">
+              <button
+                type="button"
+                className={`refresh-button ${extensionLoading ? 'is-syncing' : ''}`}
+                onClick={() => { if (!extensionLoading) void syncExtensionWords({ keepFilter: true }) }}
+                disabled={extensionLoading}
+                aria-label={t('library.refreshAria')}
+                title={t('library.refreshAria')}
+              >
+                <span className="refresh-button__glyph" aria-hidden="true">↻</span>
+              </button>
               <div className="view-switcher" aria-label={t('aria.viewMode')}>
                 <button className={viewMode === 'list' ? 'active' : ''} onClick={() => setViewMode('list')} aria-label={t('aria.listView')}>☷</button>
                 <button className={viewMode === 'grid' ? 'active' : ''} onClick={() => setViewMode('grid')} aria-label={t('aria.gridView')}>⊞</button>
@@ -2692,7 +2738,7 @@ function App() {
             </div>
           )}
 
-          {(search || libraryFilter === 'favorites' || libraryFilter === 'archived' || originFilter === 'extension' || sourceFilter !== 'All' || tagFilter !== 'All' || learningFilter !== 'All' || dateFilter !== 'all' || cefrFilter !== 'All') && (
+          {(search || libraryFilter === 'favorites' || libraryFilter === 'archived' || originFilter !== 'all' || sourceFilter !== 'All' || tagFilter !== 'All' || learningFilter !== 'All' || dateFilter !== 'all' || cefrFilter !== 'All') && (
             <div className="active-filters">
               {search && <FilterChip label={t('chip.search', { query: search })} onClear={() => setSearch('')} />}
               {libraryFilter === 'favorites' && <FilterChip label={t('filter.favorites')} onClear={() => setLibraryFilter('all')} />}
@@ -2703,6 +2749,7 @@ function App() {
               {learningFilter !== 'All' && <FilterChip label={t('chip.learning', { value: t(`status.${learningFilter}` as MessageKey) })} onClear={() => setLearningFilter('All')} />}
               {dateFilter !== 'all' && <FilterChip label={dateFilter === 'older' ? t('chip.dateOlder') : t('chip.dateLast', { days: dateFilter })} onClear={() => setDateFilter('all')} />}
               {originFilter === 'extension' && <FilterChip label={t('filter.fromExtension')} onClear={() => setOriginFilter('all')} />}
+              {originFilter === 'flow' && <FilterChip label={t('filter.fromFlow')} onClear={() => setOriginFilter('all')} />}
               <button className="clear-filters" onClick={() => {
                 setSearch('')
                 setLibraryFilter('all')
@@ -6577,6 +6624,7 @@ function WordRow({
         <h3>{word.word} <CefrBadge level={resolveCefrLevel(word.word, word.cefr)} /> <MaturityBadge level={maturity} compact /> <TtsButton text={word.word} settings={ttsSettings} compact /></h3>
         <p>{displayedMeaning(word, ttsSettings.targetLanguage)}</p>
         <div className="card-footer">
+          <OriginBadge source={captureSourceOf(word)} t={t} />
           {word.source && <span className="card-source"><SourceLogo source={word.source} /> {word.source}</span>}
           <MoveControls
             canMoveUp={canMoveUp}
@@ -6630,6 +6678,7 @@ function WordRow({
         <MaturityBadge level={maturity} compact />
       </div>
       <span className="source-cell">
+        <OriginBadge source={captureSourceOf(word)} t={t} />
         {word.source && <><span className={`source-icon ${sourceLogoClass(word.source)}`}><SourceLogo source={word.source} /></span>{word.source}</>}
       </span>
       <span className="date-cell">{formatDate(word.addedAt, locale)}</span>

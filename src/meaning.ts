@@ -78,9 +78,29 @@ export function meaningEchoesWord(text: string, word: string, language: string):
   return Boolean(normalizedText) && normalizedText === normalizedWord
 }
 
+const MEANING_FALLBACKS = new Set([
+  'meaning not available yet',
+  'meaning imported from wordlistener extension',
+  'çeviri alınamadı',
+  'bu kelime için örnek cümle bulunamadı',
+  'anlam wordlistener uzantısından içe aktarıldı',
+  'anlam wordlistener uzantısından alındı',
+])
+
+/** Placeholder / import-junk text that must never be shown as a meaning. */
+export function isMeaningFallback(text: string | undefined): boolean {
+  if (!text) return false
+  const normalized = text
+    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLocaleLowerCase('tr')
+  return MEANING_FALLBACKS.has(normalized)
+}
+
 function pickMeaningCandidate(text: string | undefined, word: WordRecord, targetLanguage: string): string {
   const value = text?.trim() ?? ''
-  if (!value || meaningEchoesWord(value, word.word, targetLanguage)) return ''
+  if (!value || isMeaningFallback(value) || meaningEchoesWord(value, word.word, targetLanguage)) return ''
   return formatMeaningText(value, targetLanguage)
 }
 
@@ -149,10 +169,20 @@ export function displayedOtherMeanings(word: WordRecord, targetLanguage: string)
 }
 
 export function needsMeaningTranslation(word: WordRecord, targetLanguage: string): boolean {
-  if (targetLanguage === meaningLanguageOf(word)) return false
-  if (word.translation?.trim() && !meaningEchoesWord(word.translation, word.word, targetLanguage)) return false
+  if (targetLanguage === meaningLanguageOf(word) && !isMeaningFallback(word.meaning) && !isMeaningFallback(word.translation)) {
+    return false
+  }
+  if (
+    word.translation?.trim()
+    && !isMeaningFallback(word.translation)
+    && !meaningEchoesWord(word.translation, word.word, targetLanguage)
+  ) return false
   const localized = word.meaningTranslations?.[targetLanguage]
-  if (localized?.trim() && !meaningEchoesWord(localized, word.word, targetLanguage)) return false
+  if (
+    localized?.trim()
+    && !isMeaningFallback(localized)
+    && !meaningEchoesWord(localized, word.word, targetLanguage)
+  ) return false
   return Boolean(word.word.trim())
 }
 

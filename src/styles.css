@@ -402,9 +402,25 @@ body.is-panel-resizing .panel-resize-handle::after {
   opacity: 0.7;
 }
 
+.filter-asset-icon--flow {
+  width: 13px;
+  height: 13px;
+  margin-right: 5px;
+  vertical-align: -2px;
+  mix-blend-mode: screen;
+  object-fit: contain;
+}
+
 .filter-pill:hover .filter-asset-icon--mono,
 .filter-pill.selected .filter-asset-icon--mono {
   opacity: 0.92;
+}
+
+.filter-pill-flow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  padding-inline: 9px;
 }
 
 .filter-star {
@@ -2107,6 +2123,47 @@ h1 span {
   text-decoration: underline;
 }
 
+.refresh-button {
+  display: inline-grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  color: #9a97a3;
+  background: #18181b;
+  border: 1px solid #2b2a31;
+  border-radius: 4px;
+  font-size: 15px;
+}
+
+.refresh-button:hover:not(:disabled) {
+  color: #c2b3ff;
+  border-color: #3a3150;
+}
+
+.refresh-button:disabled {
+  cursor: wait;
+  color: #c2b3ff;
+}
+
+.refresh-button__glyph {
+  display: inline-block;
+  line-height: 1;
+}
+
+.refresh-button.is-syncing .refresh-button__glyph {
+  animation: refresh-spin 0.8s linear infinite;
+}
+
+@keyframes refresh-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+html[data-theme="light"] .refresh-button {
+  background: #fbfbfc;
+  border-color: #d6d5db;
+}
+
 .view-switcher {
   display: flex;
   height: 29px;
@@ -2417,6 +2474,51 @@ h1 span {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
+}
+
+.origin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.origin-badge__glyph {
+  font-size: 7px;
+  line-height: 1;
+}
+
+.origin-badge__icon {
+  width: 11px;
+  height: 11px;
+  object-fit: contain;
+  mix-blend-mode: screen;
+}
+
+.origin-badge--flow {
+  color: #d7b8ff;
+  border-color: rgba(177, 123, 255, 0.45);
+  background: rgba(138, 92, 240, 0.16);
+}
+
+.origin-badge--extension {
+  color: #8fb6ff;
+  border-color: rgba(96, 143, 255, 0.4);
+  background: rgba(96, 143, 255, 0.14);
+}
+
+.origin-badge--web {
+  color: #9aa3b8;
+  border-color: rgba(120, 130, 150, 0.35);
+  background: rgba(120, 130, 150, 0.12);
 }
 
 .source-icon {

@@ -36,9 +36,15 @@ function languageCode(language) {
   return codes[value] || value.toLowerCase() || 'en'
 }
 
-async function translateAzure(text, source, target, env) {
-  if (!env.AZURE_TRANSLATOR_KEY) return { translation: '', detectedSource: source }
+function normalizeAzureRegion(region) {
+  return String(region || '').trim().toLowerCase().replace(/\s+/g, '')
+}
 
+async function translateAzure(text, source, target, env) {
+  const key = String(env.AZURE_TRANSLATOR_KEY || '').trim()
+  if (!key) return { translation: '', detectedSource: source, status: 0 }
+
+  const azureRegion = normalizeAzureRegion(env.AZURE_TRANSLATOR_REGION)
   const params = new URLSearchParams({ 'api-version': '3.0', to: target })
   if (source && source !== 'auto') params.set('from', source)
 
@@ -46,14 +52,14 @@ async function translateAzure(text, source, target, env) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Ocp-Apim-Subscription-Key': env.AZURE_TRANSLATOR_KEY,
-      ...(env.AZURE_TRANSLATOR_REGION
-        ? { 'Ocp-Apim-Subscription-Region': env.AZURE_TRANSLATOR_REGION }
-        : {}),
+      'Ocp-Apim-Subscription-Key': key,
+      ...(azureRegion ? { 'Ocp-Apim-Subscription-Region': azureRegion } : {}),
     },
     body: JSON.stringify([{ Text: text }]),
   })
-  if (!azureResponse.ok) return { translation: '', detectedSource: source }
+  if (!azureResponse.ok) {
+    return { translation: '', detectedSource: source, status: azureResponse.status }
+  }
 
   const data = await azureResponse.json()
   const translation = data?.[0]?.translations?.[0]?.text
@@ -61,6 +67,7 @@ async function translateAzure(text, source, target, env) {
   return {
     translation: typeof translation === 'string' ? translation.trim() : '',
     detectedSource,
+    status: azureResponse.status,
   }
 }
 
@@ -146,8 +153,11 @@ async function handleTranslate(request, env) {
   let provider = ''
   let detectedSource = source
 
+  let azureStatus = 0
+
   try {
     const azure = await translateAzure(text, source, target, env)
+    azureStatus = azure.status || 0
     if (azure.translation) {
       translation = azure.translation
       provider = 'azure'
@@ -176,7 +186,12 @@ async function handleTranslate(request, env) {
   }
 
   if (!translation) {
-    return json({ error: 'No translation provider returned a result' }, 502)
+    return json({
+      error: 'No translation provider returned a result',
+      azureStatus,
+      hasAzureKey: Boolean(String(env.AZURE_TRANSLATOR_KEY || '').trim()),
+      azureRegion: normalizeAzureRegion(env.AZURE_TRANSLATOR_REGION) || null,
+    }, 502)
   }
 
   return json({ translation, provider, detectedSource })

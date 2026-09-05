@@ -1,6 +1,19 @@
 export type InboxStatus = 'new' | 'later' | 'queued' | 'dismissed'
 export type WordOrigin = 'web' | 'extension'
 
+/** Where a word was captured from, for display in the Library. */
+export type CaptureSource = 'web' | 'extension' | 'flow'
+
+/** Structured YouTube context attached to words captured via WordListener Flow. */
+export type VideoSource = {
+  platform: string
+  videoId?: string
+  videoUrl?: string
+  title?: string
+  timestampSeconds?: number
+  cueText?: string
+}
+
 export type WordRecord = {
   id: string
   word: string
@@ -25,6 +38,7 @@ export type WordRecord = {
   inboxStatus?: InboxStatus
   tags?: string[]
   origin?: WordOrigin
+  videoSource?: VideoSource
   intelligenceFetched?: boolean
   ephemeral?: boolean
 }

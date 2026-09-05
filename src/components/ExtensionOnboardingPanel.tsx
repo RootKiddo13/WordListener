@@ -2,7 +2,7 @@ import { useState } from 'react'
 
 import { useI18n } from '../i18n'
 
-import { requestExtensionWords } from '../extension-bridge'
+import { ExtensionBridgeError, requestExtensionWords } from '../extension-bridge'
 import { getExtensionStoreUrl } from '../lib/extension-store'
 
 
@@ -69,7 +69,7 @@ export function ExtensionOnboardingPanel({
 
       setStatus('missing')
 
-      setMessage(error instanceof Error ? error.message : t('ext.fail'))
+      setMessage(error instanceof ExtensionBridgeError && error.code === 'reloaded' ? t('ext.reloaded') : t('ext.fail'))
 
     } finally {
 

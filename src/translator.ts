@@ -1,4 +1,5 @@
 import { getCachedTranslation, setCachedTranslation } from './lib/translation-cache'
+import { requestExtensionTranslation } from './extension-bridge'
 
 type TranslationRequest = {
   text: string
@@ -90,6 +91,22 @@ export async function translateText({
     const translation = finalizeTranslation(azure, q, source, target)
     setCachedTranslation(source, target, q, translation)
     return translation
+  }
+
+  const viaExtension = await requestExtensionTranslation({
+    text: q,
+    sourceLanguage,
+    targetLanguage,
+    signal,
+  })
+  if (viaExtension) {
+    try {
+      const translation = finalizeTranslation(viaExtension, q, source, target)
+      setCachedTranslation(source, target, q, translation)
+      return translation
+    } catch {
+      /* extension returned junk — fall through */
+    }
   }
 
   const myMemory = await translateMyMemory(q, source, target, signal)

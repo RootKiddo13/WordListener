@@ -91,11 +91,30 @@ describe('displayedMeaning', () => {
     }
     expect(displayedMeaning(englishOnly, 'Turkish')).toBe('')
   })
+
+  it('hides import placeholder text instead of showing it as a meaning', () => {
+    expect(displayedMeaning(word({
+      meaning: 'Meaning imported from WordListener extension.',
+      meaningLanguage: 'English',
+      meaningTranslations: { Turkish: 'anlam wordlistener uzantısından içe aktarıldı' },
+      translation: 'anlam wordlistener uzantısından içe aktarıldı',
+    }), 'Turkish')).toBe('')
+  })
 })
 
 describe('needsMeaningTranslation', () => {
   it('retries when stored translation only echoes the headword', () => {
     const echoed = word({ translation: 'enjoyment', meaningTranslations: {} })
     expect(needsMeaningTranslation(echoed, 'Turkish')).toBe(true)
+  })
+
+  it('retries when the stored meaning is an import placeholder', () => {
+    const imported = word({
+      meaning: 'Meaning not available yet.',
+      meaningLanguage: 'Turkish',
+      translation: 'anlam wordlistener uzantısından içe aktarıldı',
+      meaningTranslations: {},
+    })
+    expect(needsMeaningTranslation(imported, 'Turkish')).toBe(true)
   })
 })
