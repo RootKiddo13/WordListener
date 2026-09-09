@@ -135,7 +135,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
           setTimeout(() => {
             WL.WordList.render();
-            DOM.settingsOverlay.style.display = "none";
+            WL.OverlayMotion.hide(DOM.settingsOverlay);
             DOM.importLabel.style.backgroundColor = "";
             DOM.importLabel.querySelector("span").innerText = "Veri İçe Aktar";
             DOM.importFileInput.value = "";

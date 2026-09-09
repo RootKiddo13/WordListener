@@ -29,9 +29,12 @@
     let currentVideoId = '';
     let captionLoadToken = 0;
     let nativeCaptionSnapshot = null;
+    let shortcutBound = false;
     let alignment = null;
     let translation = null;
     let lastRuntimeState = null;
+    const wordMeaningCache = new Map();
+    const pendingWordMeanings = new Map();
     const engine = root.WL.FlowEngine;
     const session = engine?.Session?.create() || null;
     const WEB_APP_URL = 'http://localhost:5173/';
@@ -121,6 +124,15 @@
         nativeCaptionSnapshot = null;
     }
 
+    function isOverlayOn() {
+        return preferences?.overlayEnabled !== false;
+    }
+
+    function applyNativeCaptionMode() {
+        if (isOverlayOn()) disableNativeCaptions();
+        else restoreNativeCaptions();
+    }
+
     function renderUI() {
         const cue = lastRuntimeState?.cue || null;
         ui?.render({
@@ -164,15 +176,15 @@
             ui = root.WL.FlowUI.create({
                 extension,
                 preferences,
-                onToggle: (nextEnabled) => {
-                    void setEnabled(nextEnabled);
-                },
                 onPreferencesChange: (nextPreferences) => {
                     const previousTarget = preferences?.targetLanguage;
+                    const wasOverlayOn = isOverlayOn();
                     preferences = root.WL.FlowUI.sanitizePreferences(nextPreferences);
                     void saveFlowState();
                     if (alignment && preferences.targetLanguage !== previousTarget) {
                         translation?.reset();
+                        wordMeaningCache.clear();
+                        pendingWordMeanings.clear();
                         translation = engine?.Translation.create({
                             lookAhead: 3,
                             target: preferences.targetLanguage
@@ -180,11 +192,19 @@
                         lastRuntimeState = null;
                         updateRuntime();
                     }
+                    if (wasOverlayOn !== isOverlayOn()) {
+                        applyNativeCaptionMode();
+                        if (isOverlayOn() && !alignment && currentVideoId) {
+                            void loadCaptions(currentVideoId);
+                        }
+                    }
                     renderUI();
                 },
                 onWordClick: (detail) => {
                     void captureWord(detail);
                 },
+                onWordHover: (detail) => lookupWordMeaning(detail?.word),
+                onWordSpeak: (detail) => speakWord(detail?.word),
                 onRetry: () => {
                     if (enabled && currentVideoId) void loadCaptions(currentVideoId);
                 }
@@ -241,6 +261,68 @@
         });
     }
 
+    function lookupWordMeaning(word) {
+        const normalized = String(word || '').trim().toLocaleLowerCase();
+        if (!normalized) return Promise.resolve({ text: '', status: '' });
+
+        const key = `${preferences?.targetLanguage || 'tr'}:${normalized}`;
+        const cached = wordMeaningCache.get(key);
+        if (cached) return Promise.resolve(cached);
+
+        const pending = pendingWordMeanings.get(key);
+        if (pending) return pending;
+
+        const request = translateWord(normalized).then((result) => {
+            if (result?.text) wordMeaningCache.set(key, result);
+            pendingWordMeanings.delete(key);
+            return result;
+        }).catch(() => {
+            pendingWordMeanings.delete(key);
+            return { text: '', status: '' };
+        });
+
+        pendingWordMeanings.set(key, request);
+        return request;
+    }
+
+    function speakWord(word) {
+        const normalized = String(word || '').trim();
+        if (!normalized) return Promise.resolve();
+        return sendRuntimeMessage({ action: 'speak', text: normalized }).catch(() => {});
+    }
+
+    async function fallbackSaveWord({ word, videoUrl, cueText, translation, translationStatus, videoSource }) {
+        try {
+            const stored = await storageGet('wordListenerWords');
+            const words = Array.isArray(stored.wordListenerWords) ? stored.wordListenerWords : [];
+            const key = word.toLocaleLowerCase();
+            if (words.some((row) => String(row?.word || '').trim().toLocaleLowerCase() === key)) {
+                return { success: true, alreadyExists: true };
+            }
+
+            const isTranslated = translationStatus === 'ok' && Boolean(translation);
+            words.push({
+                word,
+                meaning: isTranslated ? translation : 'Çeviri alınamadı',
+                example: cueText || 'Bu kelime için örnek cümle bulunamadı.',
+                sourceUrl: videoUrl,
+                sourceSentence: cueText,
+                is_favorite: false,
+                alternatives: [],
+                translationStatus: isTranslated ? 'ok' : 'failed',
+                translationError: isTranslated ? '' : 'Flow kayıt yedeği kullanıldı.',
+                translationFailedAt: isTranslated ? null : Date.now(),
+                videoSource,
+                created_at: Date.now()
+            });
+            await storageSet('wordListenerWords', words);
+            return { success: true };
+        } catch (error) {
+            console.warn('WordListener Flow fallback save failed:', error);
+            return { success: false };
+        }
+    }
+
     function getVideoTitle() {
         const heading = document.querySelector(
             'h1.ytd-watch-metadata, h1.title.ytd-video-primary-info-renderer'
@@ -268,7 +350,6 @@
         const word = (detail?.word || '').trim();
         if (!word || pendingSaves.has(word)) return;
         pendingSaves.add(word);
-        const display = detail?.displayWord || word;
         const videoId = currentVideoId;
 
         session?.trackClick();
@@ -308,17 +389,30 @@
             }
 
             if (!response?.success) {
-                ui?.showToast({ kind: 'error', title: display, meaning: 'Kaydedilemedi' });
+                response = await fallbackSaveWord({
+                    word,
+                    videoUrl,
+                    cueText,
+                    translation: translated.text,
+                    translationStatus: translated.status,
+                    videoSource: {
+                        platform: 'youtube',
+                        videoId,
+                        videoUrl,
+                        title,
+                        timestampSeconds,
+                        cueText
+                    }
+                });
+            }
+
+            if (!response?.success) {
+                // Keep the subtitle unobstructed when a save fails.
             } else if (response.alreadyExists) {
-                ui?.showToast({ kind: 'info', title: display, meaning: 'Zaten kayıtlı' });
+                ui?.flashWord(word);
             } else {
                 session?.trackSave(word, translated.text);
-                ui?.showToast({
-                    kind: 'saved',
-                    title: `${display} kaydedildi`,
-                    meaning: translated.text,
-                    onUndo: () => void undoCapture(word)
-                });
+                ui?.flashWord(word);
             }
         } finally {
             pendingSaves.delete(word);
@@ -519,7 +613,7 @@
         });
         isAutoGenerated = Boolean(result.isAutoGenerated);
         session?.begin(videoId);
-        disableNativeCaptions();
+        applyNativeCaptionMode();
         setStatus(
             result.isAutoGenerated ? 'Flow hazır · otomatik altyazı' : 'Flow hazır',
             'ready'
@@ -550,10 +644,10 @@
             restoreNativeCaptions();
             resetRuntime();
             currentVideoId = videoId;
-            disableNativeCaptions();
+            if (isOverlayOn()) disableNativeCaptions();
             void loadCaptions(videoId);
         }
-        if (alignment) disableNativeCaptions();
+        if (alignment) applyNativeCaptionMode();
     }
 
     function scheduleRefresh(delay = 0) {
@@ -579,12 +673,27 @@
         void setEnabled(!enabled);
     }
 
+    function onFlowShortcut(event) {
+        if (!event || event.defaultPrevented || !event.altKey || event.ctrlKey || event.metaKey) return;
+        if (String(event.key || '').toLocaleLowerCase() !== 'f') return;
+        const target = event.target;
+        if (target?.closest?.('input, textarea, [contenteditable="true"]')) return;
+
+        event.preventDefault();
+        event.stopPropagation();
+        toggle();
+    }
+
     function startLifecycle() {
         if (lifecycleTimer === null) {
             lifecycleTimer = root.setInterval(refresh, 1000);
         }
         if (lifecycleBound) return;
         lifecycleBound = true;
+        if (!shortcutBound) {
+            root.addEventListener('keydown', onFlowShortcut, true);
+            shortcutBound = true;
+        }
         root.addEventListener('yt-navigate-finish', () => scheduleRefresh(50));
         root.addEventListener('yt-page-data-updated', () => scheduleRefresh(50));
         root.addEventListener('popstate', () => scheduleRefresh(50));
@@ -596,6 +705,10 @@
         if (lifecycleTimer === null) return;
         root.clearInterval(lifecycleTimer);
         lifecycleTimer = null;
+        if (shortcutBound) {
+            root.removeEventListener('keydown', onFlowShortcut, true);
+            shortcutBound = false;
+        }
     }
 
     async function initialize() {

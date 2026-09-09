@@ -17,6 +17,7 @@ document.addEventListener("DOMContentLoaded", function () {
   // Reuses OtherMeanings.isEligible (≤3 words).
   const DetailedMeaning = (() => {
     const MAX_DEFS = 3;
+    const FETCH_TIMEOUT_MS = 4000;
     const STORAGE_PREFIX = "detailedMeaning_";
     const memCache = new Map();
     const inflight = new Map();
@@ -31,11 +32,16 @@ document.addEventListener("DOMContentLoaded", function () {
           const key = storageKey(word);
           chrome.storage.local.get([key], (res) => {
             const entry = res && res[key];
-            if (entry && typeof entry.text === "string") {
-              resolve(entry.text);
-            } else {
+            if (!entry || typeof entry.text !== "string") {
               resolve(null);
+              return;
             }
+            // v1 empty was often a failed fetch cached as "not found".
+            if (!entry.text && entry.v !== 2) {
+              resolve(null);
+              return;
+            }
+            resolve(entry.text);
           });
         } catch {
           resolve(null);
@@ -47,7 +53,7 @@ document.addEventListener("DOMContentLoaded", function () {
       try {
         const key = storageKey(word);
         chrome.storage.local.set({
-          [key]: { word: word.trim(), text: String(text || "") },
+          [key]: { word: word.trim(), text: String(text || ""), v: 2 },
         });
       } catch {
         /* ignore */
@@ -132,16 +138,25 @@ document.addEventListener("DOMContentLoaded", function () {
 
     // Returns:
     //   { ok: true, html: "..." }  — HTML with colored type at end; may be empty string if no defs
-    //   { ok: false }              — Free Dictionary API failed
+    //   { ok: false }              — Free Dictionary API failed (do not cache)
     async function fetchFromAPIs(word) {
       let data;
       try {
         const url = `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word.trim())}`;
-        const res = await fetch(url);
-        if (!res.ok) return { ok: true, html: "" };
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+        let res;
+        try {
+          res = await fetch(url, { signal: controller.signal });
+        } finally {
+          clearTimeout(timeoutId);
+        }
+        if (res.status === 404) return { ok: true, html: "" };
+        if (!res.ok) return { ok: false };
         data = await res.json().catch(() => null);
+        if (!data) return { ok: false };
       } catch {
-        return { ok: true, html: "" };
+        return { ok: false };
       }
       const defs = collectDefinitions(data);
       if (!defs.length) return { ok: true, html: "" };
@@ -173,14 +188,8 @@ document.addEventListener("DOMContentLoaded", function () {
       const promise = (async () => {
         const stored = await loadFromStorage(trimmed);
         if (typeof stored === "string") {
-          // Migrate legacy plain-text storage to new format by re-fetching
-          // (so colors are applied and types move to end)
-          const result = await fetchFromAPIs(trimmed);
-          if (result.ok) {
-            memCache.set(lk, result.html);
-            saveToStorage(trimmed, result.html);
-          }
-          return result;
+          memCache.set(lk, stored);
+          return { ok: true, html: stored };
         }
         const result = await fetchFromAPIs(trimmed);
         if (result.ok) {
@@ -246,7 +255,7 @@ document.addEventListener("DOMContentLoaded", function () {
       try {
         const result = await getOrFetch(word);
         if (!result.ok) {
-          renderError(panelEl, "Yüklenemedi");
+          renderError(panelEl, "Detaylı anlam bulunamadı");
         } else {
           renderText(panelEl, result.html);
           triggerEl.dataset.loaded = "1";

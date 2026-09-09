@@ -11,18 +11,6 @@ document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;
   const DOM = WL.DOM;
-  let orderInFlight = false;
-
-  function isManualOrderingAllowed() {
-    return !State.isFilterActive &&
-      !State.search.text &&
-      !State.activeTag &&
-      !State.showTaggedOnly;
-  }
-
-  function normalizeWord(word) {
-    return (word || "").trim().toLowerCase();
-  }
 
   // ── [WORD LIST RENDERER] ───────────────────────────────────
   const WordList = {
@@ -35,6 +23,7 @@ document.addEventListener("DOMContentLoaded", function () {
         void WL.SavedWords.refresh().then(() =>
           WL.SavedWords.syncStarForWord(WL.RandomWordCard.getCurrentWord()),
         );
+        WL.BootMotion?.consumeArm?.(DOM.listDiv);
 
         if (!words || words.length === 0) {
           DOM.listDiv.innerHTML = `<p style="font-size:12px; color:gray; text-align:center; margin-top:20px;">Henüz kelime yok.</p>`;
@@ -45,7 +34,7 @@ document.addEventListener("DOMContentLoaded", function () {
         DOM.listDiv.innerHTML = "";
         let visibleCount = 0;
 
-        words.forEach((item, index) => {
+        words.forEach((item) => {
           const isFav = item.is_favorite;
           const word = item.word || "Bilinmiyor";
           const meaning = item.meaning || item.translation || "";
@@ -60,6 +49,10 @@ document.addEventListener("DOMContentLoaded", function () {
           // Apply tag filter
           if (shouldDisplay) {
             shouldDisplay = WL.TagManager.matchesTagFilter(item);
+          }
+
+          if (shouldDisplay && State.flowKeepInPopup === false && item.videoSource?.platform) {
+            shouldDisplay = false;
           }
 
           // Apply search filter if active
@@ -104,25 +97,12 @@ document.addEventListener("DOMContentLoaded", function () {
           const tagChipsHtml = WL.TagManager.renderTagChipsHtml(tags, word);
           const tagPickerHtml = WL.TagManager.renderTagPickerHtml(word);
           const addTagBtnHtml = WL.TagManager.renderAddTagBtnHtml(word);
-          const orderingAllowed = isManualOrderingAllowed();
-          const orderControlsHtml = orderingAllowed
-            ? `
-              <div class="manual-order-controls" aria-label="Kelime sırasını değiştir">
-                <button type="button" class="manual-order-btn" data-order-direction="up"
-                  data-word="${escapedWord}" ${index === 0 ? "disabled" : ""}
-                  aria-label="Move up" title="Move up">↑</button>
-                <button type="button" class="manual-order-btn" data-order-direction="down"
-                  data-word="${escapedWord}" ${index === words.length - 1 ? "disabled" : ""}
-                  aria-label="Move down" title="Move down">↓</button>
-              </div>`
-            : "";
 
           // Context information display
           const contextHtml = WL.renderContextHtml(item);
 
           row.innerHTML = `
                                     <div class="word-main-row" style="display:flex; justify-content:space-between; align-items:flex-start; width:100%;">
-                                    ${orderControlsHtml}
                                     <div class="word-info">
                                     <div class="word-line">
                                     <span class="word-text" title="Kopyalamak için tıkla">${word}</span>
@@ -173,83 +153,9 @@ document.addEventListener("DOMContentLoaded", function () {
         // Show "no results" if search is active but nothing matches
         WL.Search.showNoResults(State.search.text && visibleCount === 0);
       } catch (err) {
+        WL.BootMotion?.consumeArm?.(DOM.listDiv);
         DOM.listDiv.innerHTML = `<p style="color:red; font-size:11px; text-align:center; margin-top:20px;">Sunucu bağlantısı yok!</p>`;
         WL.Search.showNoResults(false);
-      }
-    },
-
-    async moveWord(word, direction) {
-      if (
-        orderInFlight ||
-        !isManualOrderingAllowed() ||
-        !word ||
-        !["up", "down"].includes(direction)
-      ) {
-        return;
-      }
-
-      orderInFlight = true;
-      try {
-        const words = await WL.API.listele();
-        const currentIndex = words.findIndex(
-          (item) => normalizeWord(item?.word) === normalizeWord(word),
-        );
-        const targetIndex = direction === "up"
-          ? currentIndex - 1
-          : currentIndex + 1;
-        if (
-          currentIndex < 0 ||
-          targetIndex < 0 ||
-          targetIndex >= words.length
-        ) {
-          return;
-        }
-
-        const order = words.map((item) => item.word);
-        [order[currentIndex], order[targetIndex]] = [
-          order[targetIndex],
-          order[currentIndex],
-        ];
-        await WL.API.saveManualOrder(order);
-
-        const rows = Array.from(DOM.listDiv.querySelectorAll(".word-item"));
-        const row = rows.find(
-          (item) => normalizeWord(item.dataset.word) === normalizeWord(word),
-        );
-        const neighbor = rows.find(
-          (item) =>
-            normalizeWord(item.dataset.word) ===
-            normalizeWord(words[targetIndex]?.word),
-        );
-        if (!row || !neighbor) {
-          await this.render();
-          return;
-        }
-
-        if (direction === "up") {
-          DOM.listDiv.insertBefore(row, neighbor);
-        } else {
-          DOM.listDiv.insertBefore(row, neighbor.nextSibling);
-        }
-        row.classList.remove("manual-order-moved");
-        void row.offsetWidth;
-        row.classList.add("manual-order-moved");
-        setTimeout(() => row.classList.remove("manual-order-moved"), 260);
-
-        const controls = DOM.listDiv.querySelectorAll(".manual-order-btn");
-        controls.forEach((button) => {
-          const buttonRow = button.closest(".word-item");
-          const rowIndex = Array.from(
-            DOM.listDiv.querySelectorAll(".word-item"),
-          ).indexOf(buttonRow);
-          button.disabled = button.dataset.orderDirection === "up"
-            ? rowIndex === 0
-            : rowIndex === rows.length - 1;
-        });
-      } catch (error) {
-        console.warn("Manual word ordering failed:", error);
-      } finally {
-        orderInFlight = false;
       }
     },
 
@@ -331,19 +237,6 @@ document.addEventListener("DOMContentLoaded", function () {
       const notePreview = target.closest(".note-preview");
       const noteSaveBtn = target.closest(".note-save-btn");
       const noteCancelBtn = target.closest(".note-cancel-btn");
-      const manualOrderBtn = target.closest(".manual-order-btn");
-
-      if (manualOrderBtn) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!manualOrderBtn.disabled) {
-          void this.moveWord(
-            manualOrderBtn.dataset.word,
-            manualOrderBtn.dataset.orderDirection,
-          );
-        }
-        return;
-      }
 
       if (shuffleBtn) {
         WL.Examples.shuffle(shuffleBtn);

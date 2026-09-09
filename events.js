@@ -20,12 +20,12 @@ document.addEventListener("DOMContentLoaded", function () {
 
   if (DOM.openSettingsBtn) {
     DOM.openSettingsBtn.addEventListener("click", () => {
-      DOM.settingsOverlay.style.display = "flex";
+      WL.OverlayMotion.show(DOM.settingsOverlay, { from: "right" });
     });
   }
   if (DOM.closeSettingsBtn) {
     DOM.closeSettingsBtn.addEventListener("click", () => {
-      DOM.settingsOverlay.style.display = "none";
+      WL.OverlayMotion.hide(DOM.settingsOverlay);
     });
   }
 
@@ -68,13 +68,72 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
+  function readFlowState(value) {
+    if (typeof value === "boolean") {
+      return { enabled: value, keepInPopup: true, preferences: {} };
+    }
+    const preferences = value && typeof value === "object" && value.preferences
+      ? value.preferences
+      : {};
+    return {
+      enabled: value?.enabled !== false,
+      keepInPopup: preferences.keepInPopup !== false,
+      preferences,
+    };
+  }
+
+  function saveFlowState(patch) {
+    chrome.storage.local.get(["wordListenerFlow"], (result) => {
+      const current = readFlowState(result.wordListenerFlow);
+      chrome.storage.local.set({
+        wordListenerFlow: {
+          enabled: patch.enabled ?? current.enabled,
+          preferences: {
+            ...current.preferences,
+            ...(patch.keepInPopup === undefined ? {} : { keepInPopup: patch.keepInPopup }),
+          },
+        },
+      });
+    });
+  }
+
+  if (DOM.flowEnabledToggle) {
+    DOM.flowEnabledToggle.addEventListener("change", () => {
+      State.flowEnabled = DOM.flowEnabledToggle.checked;
+      saveFlowState({ enabled: State.flowEnabled });
+    });
+  }
+
+  if (DOM.flowKeepInPopupToggle) {
+    DOM.flowKeepInPopupToggle.addEventListener("change", () => {
+      State.flowKeepInPopup = DOM.flowKeepInPopupToggle.checked;
+      saveFlowState({ keepInPopup: State.flowKeepInPopup });
+      WL.WordList.render();
+    });
+  }
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !changes.wordListenerFlow) return;
+    const next = readFlowState(changes.wordListenerFlow.newValue);
+    const keepChanged = State.flowKeepInPopup !== next.keepInPopup;
+    State.flowEnabled = next.enabled;
+    State.flowKeepInPopup = next.keepInPopup;
+    if (DOM.flowEnabledToggle) DOM.flowEnabledToggle.checked = next.enabled;
+    if (DOM.flowKeepInPopupToggle) DOM.flowKeepInPopupToggle.checked = next.keepInPopup;
+    if (keepChanged) WL.WordList.render();
+  });
+
   if (DOM.filterFavBtn) {
     DOM.filterFavBtn.addEventListener("click", () => {
       State.isFilterActive = !State.isFilterActive;
       DOM.filterFavBtn.style.backgroundImage = State.isFilterActive
         ? "url('icons/star-filled.png')"
         : "url('icons/star-outline.png')";
-      WL.WordList.render();
+      if (State.isFilterActive) WL.BootMotion.armList(DOM.listDiv);
+      else WL.BootMotion.cancelList(DOM.listDiv);
+      WL.WordList.render().then(() => {
+        if (State.isFilterActive) WL.BootMotion.replayList(DOM.listDiv);
+      });
     });
   }
 
@@ -137,6 +196,7 @@ document.addEventListener("DOMContentLoaded", function () {
       if (!sel) return;
       const show = isRevealed || isLocked;
       sel.classList.toggle("quiz-mode-selector--revealed", show);
+      if (!show) sel.classList.remove("quiz-mode-selector--entering");
       sel.setAttribute("aria-hidden", show ? "false" : "true");
       if (card) card.classList.toggle("quiz-section-card--locked", isLocked);
     }
@@ -262,7 +322,7 @@ document.addEventListener("DOMContentLoaded", function () {
       entranceTimer = setTimeout(() => {
         root.classList.remove("quiz-mode-selector--entering");
         entranceTimer = null;
-      }, 720);
+      }, 520);
     }
 
     return { playEntrance };
@@ -285,13 +345,13 @@ document.addEventListener("DOMContentLoaded", function () {
 
   if (DOM.hubBtn) {
     DOM.hubBtn.addEventListener("click", () => {
-      DOM.hubPanel.style.display = "flex";
+      WL.OverlayMotion.show(DOM.hubPanel, { from: "left" });
       if (DOM.hubPanelBody) DOM.hubPanelBody.scrollTop = 0;
     });
   }
   if (DOM.closeHubBtn) {
     DOM.closeHubBtn.addEventListener("click", () => {
-      DOM.hubPanel.style.display = "none";
+      WL.OverlayMotion.hide(DOM.hubPanel);
     });
   }
   if (DOM.hubQuizBtn) {

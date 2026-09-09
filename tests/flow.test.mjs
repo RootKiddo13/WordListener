@@ -243,6 +243,9 @@ test('sanitizes Flow UI preferences', async () => {
     assert.equal(fallback.horizontalOffset, -35);
     assert.equal(fallback.maxWidth, 40);
     assert.equal(fallback.backgroundOpacity, 0.95);
+    assert.equal(fallback.centerText, true);
+    assert.equal(fallback.overlayEnabled, true);
+    assert.equal(fallback.showSource, true);
 
     // Valid values are preserved.
     const kept = context.WL.FlowUI.sanitizePreferences({
@@ -251,18 +254,34 @@ test('sanitizes Flow UI preferences', async () => {
         languageOrder: 'tr-en',
         targetLanguage: 'ja',
         pauseOnClick: false,
+        centerText: false,
+        overlayEnabled: false,
         verticalOffset: 30,
         horizontalOffset: 10,
         maxWidth: 70
     });
     assert.equal(kept.fontSize, 'xxlarge');
     assert.equal(kept.showTranslation, false);
+    assert.equal(kept.showSource, true);
     assert.equal(kept.languageOrder, 'tr-en');
     assert.equal(kept.targetLanguage, 'ja');
     assert.equal(kept.pauseOnClick, false);
     assert.equal(kept.verticalOffset, 30);
     assert.equal(kept.horizontalOffset, 10);
     assert.equal(kept.maxWidth, 70);
+    assert.equal(kept.centerText, false);
+    assert.equal(kept.overlayEnabled, false);
+
+    const sourceOff = context.WL.FlowUI.sanitizePreferences({ showSource: false });
+    assert.equal(sourceOff.showSource, false);
+    assert.equal(sourceOff.showTranslation, true);
+
+    const bothOff = context.WL.FlowUI.sanitizePreferences({
+        showSource: false,
+        showTranslation: false
+    });
+    assert.equal(bothOff.showSource, true);
+    assert.equal(bothOff.showTranslation, false);
 });
 
 test('loads Flow UI before the Flow orchestrator', async () => {

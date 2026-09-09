@@ -15,6 +15,7 @@ document.addEventListener("DOMContentLoaded", function () {
   // ── [SYNONYMS MODULE] ──────────────────────────────────────
   const Synonyms = (() => {
     const MAX_SYNONYMS = 7;
+    const FETCH_TIMEOUT_MS = 4000;
     const STORAGE_PREFIX = "synonyms_";
     const memCache = new Map();
     const inflight = new Map();
@@ -29,11 +30,16 @@ document.addEventListener("DOMContentLoaded", function () {
           const key = storageKey(word);
           chrome.storage.local.get([key], (res) => {
             const entry = res && res[key];
-            if (entry && typeof entry.html === "string") {
-              resolve(entry.html);
-            } else {
+            if (!entry || typeof entry.html !== "string") {
               resolve(null);
+              return;
             }
+            // v1 empty was often a failed fetch cached as "not found".
+            if (!entry.html && entry.v !== 2) {
+              resolve(null);
+              return;
+            }
+            resolve(entry.html);
           });
         } catch {
           resolve(null);
@@ -45,7 +51,7 @@ document.addEventListener("DOMContentLoaded", function () {
       try {
         const key = storageKey(word);
         chrome.storage.local.set({
-          [key]: { word: word.trim(), html: String(html || "") },
+          [key]: { word: word.trim(), html: String(html || ""), v: 2 },
         });
       } catch {
         /* ignore */
@@ -107,16 +113,25 @@ document.addEventListener("DOMContentLoaded", function () {
 
     // Returns:
     //   { ok: true, html: "..." }  — may be empty string if no synonyms
-    //   { ok: false }              — Free Dictionary API failed
+    //   { ok: false }              — Free Dictionary API failed (do not cache)
     async function fetchFromAPIs(word) {
       let data;
       try {
         const url = `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word.trim())}`;
-        const res = await fetch(url);
-        if (!res.ok) return { ok: true, html: "" };
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+        let res;
+        try {
+          res = await fetch(url, { signal: controller.signal });
+        } finally {
+          clearTimeout(timeoutId);
+        }
+        if (res.status === 404) return { ok: true, html: "" };
+        if (!res.ok) return { ok: false };
         data = await res.json().catch(() => null);
+        if (!data) return { ok: false };
       } catch {
-        return { ok: true, html: "" };
+        return { ok: false };
       }
       const synonyms = collectSynonyms(data);
       if (!synonyms.length) return { ok: true, html: "" };
@@ -280,7 +295,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     function renderError(listEl) {
-      listEl.innerHTML = '<span class="synonym-empty">Yüklenemedi</span>';
+      listEl.innerHTML = '<span class="synonym-empty">Eşanlamlı bulunamadı</span>';
     }
 
     function findElementsFor(triggerEl) {

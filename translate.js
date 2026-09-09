@@ -144,20 +144,20 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     function isOpen() {
-      return DOM.translateOverlay?.style.display === "flex";
+      return WL.OverlayMotion.isShown(DOM.translateOverlay);
     }
 
     function open() {
       if (!DOM.translateOverlay || !DOM.translateBtn) return;
-      DOM.translateOverlay.style.display = "flex";
+      WL.OverlayMotion.show(DOM.translateOverlay, { from: "right" });
       DOM.translateBtn.classList.add("is-active");
-      setTimeout(() => DOM.translateSource?.focus(), 100);
+      setTimeout(() => DOM.translateSource?.focus(), 120);
       renderHistory();
     }
 
     function close() {
       if (!DOM.translateOverlay || !DOM.translateBtn) return;
-      DOM.translateOverlay.style.display = "none";
+      WL.OverlayMotion.hide(DOM.translateOverlay);
       DOM.translateBtn.classList.remove("is-active");
       // Hide history dropdown when closing
       if (DOM.translateHistoryDropdown) {

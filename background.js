@@ -1,5 +1,38 @@
+const registeredWebAppTabs = new Set();
+const WEB_APP_TABS_KEY = 'wordListenerWebAppTabIds';
+
+function saveRegisteredWebAppTabs() {
+    if (!chrome.storage.session) return;
+    void chrome.storage.session.set({ [WEB_APP_TABS_KEY]: [...registeredWebAppTabs] });
+}
+
+function loadRegisteredWebAppTabs() {
+    return new Promise((resolve) => {
+        if (!chrome.storage.session) {
+            resolve([...registeredWebAppTabs]);
+            return;
+        }
+        chrome.storage.session.get([WEB_APP_TABS_KEY], (result) => {
+            const ids = Array.isArray(result?.[WEB_APP_TABS_KEY])
+                ? result[WEB_APP_TABS_KEY].filter((id) => Number.isInteger(id))
+                : [];
+            ids.forEach((id) => registeredWebAppTabs.add(id));
+            resolve([...registeredWebAppTabs]);
+        });
+    });
+}
+
 // Message handler for content script
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    if (request.action === 'registerWebApp') {
+        if (typeof sender.tab?.id === 'number') {
+            registeredWebAppTabs.add(sender.tab.id);
+            saveRegisteredWebAppTabs();
+        }
+        sendResponse({ success: true });
+        return false;
+    }
+
     if (request.action === 'saveWord') {
         kelimeyiGonder(
             request.word,
@@ -12,7 +45,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             request.translationError,
             request.videoSource
         )
-        .then((result) => sendResponse({ success: true, ...result }))
+        .then((result) => {
+            if (request.videoSource && result?.word) {
+                void broadcastFlowWord(result.word);
+            }
+            sendResponse({ success: true, ...result });
+        })
         .catch(err => {
             console.error('Save word error:', err);
             sendResponse({ success: false, error: err.message });
@@ -23,18 +61,31 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.action === 'unsaveWord') {
         (async () => {
             try {
-                const words = await getStoredWords();
-                const key = normalizeWord(request.word);
-                const filteredWords = words.filter(row => normalizeWord(row.word) !== key);
-                await setStoredWords(filteredWords);
+                const deleted = await removeStoredWords([request.word]);
                 console.log(`"${request.word}" removed from WordListener.`);
-                sendResponse({ success: true });
+                sendResponse({ success: true, deleted });
             } catch (err) {
                 console.error('Unsave word error:', err);
                 sendResponse({ success: false, error: err.message });
             }
         })();
         return true; // Keep channel open for async response
+    }
+
+    if (request.action === 'unsaveWords') {
+        (async () => {
+            try {
+                const flow = await loadFlowPreferences();
+                const deleted = await removeStoredWords(request.words, {
+                    keepFlow: flow.keepInPopup,
+                });
+                sendResponse({ success: true, deleted });
+            } catch (err) {
+                console.error('Unsave words error:', err);
+                sendResponse({ success: false, error: err.message });
+            }
+        })();
+        return true;
     }
 
     if (request.action === 'speak') {
@@ -257,6 +308,66 @@ function setStoredWords(words) {
     });
 }
 
+function isFlowCaptureRow(row) {
+    return Boolean(row && row.videoSource && row.videoSource.platform);
+}
+
+async function broadcastFlowWord(word) {
+    if (!isFlowCaptureRow(word)) return;
+    const tabIds = await loadRegisteredWebAppTabs();
+    if (!tabIds.length) return;
+
+    await Promise.all(tabIds.map((tabId) => new Promise((resolve) => {
+        chrome.tabs.sendMessage(tabId, { action: 'flowWordSaved', word }, { frameId: 0 }, () => {
+            if (chrome.runtime.lastError) registeredWebAppTabs.delete(tabId);
+            resolve();
+        });
+    })));
+    saveRegisteredWebAppTabs();
+}
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+    registeredWebAppTabs.delete(tabId);
+    saveRegisteredWebAppTabs();
+});
+
+async function loadFlowPreferences() {
+    return new Promise((resolve) => {
+        chrome.storage.local.get(['wordListenerFlow'], (result) => {
+            if (chrome.runtime.lastError) {
+                resolve({ keepInPopup: true });
+                return;
+            }
+            const value = result.wordListenerFlow;
+            const preferences = value && typeof value === 'object' ? value.preferences : null;
+            resolve({
+                keepInPopup: preferences?.keepInPopup !== false,
+            });
+        });
+    });
+}
+
+async function removeStoredWords(words, options = {}) {
+    const keys = new Set(
+        (Array.isArray(words) ? words : [words])
+            .map((word) => normalizeWord(word))
+            .filter(Boolean)
+    );
+    if (!keys.size) return 0;
+
+    const keepFlow = options.keepFlow === true;
+    const stored = await getStoredWords();
+    const next = stored.filter((row) => {
+        const key = normalizeWord(row.word);
+        if (!keys.has(key)) return true;
+        if (keepFlow && isFlowCaptureRow(row)) return true;
+        return false;
+    });
+    const deleted = stored.length - next.length;
+    if (deleted) await setStoredWords(next);
+    return deleted;
+}
+
 function collectExamplesFromDictionaryData(data) {
     const examples = [];
     if (!Array.isArray(data)) return examples;
@@ -330,9 +441,18 @@ async function kelimeyiGonder(
         const key = normalizeWord(trimmed);
         const exists = words.some((row) => normalizeWord(row.word) === key);
         if (exists) {
+            const existingRow = words.find((row) => normalizeWord(row.word) === key);
+            if (isFlowCaptureRow({ videoSource })) {
+                Object.assign(existingRow, {
+                    sourceUrl: sourceUrl || existingRow.sourceUrl || '',
+                    sourceSentence: sourceSentence || existingRow.sourceSentence || '',
+                    videoSource,
+                });
+                await setStoredWords(words);
+            }
             console.log(`"${trimmed}" zaten WordListener listesinde var.`);
             ikonAnimasyonu();
-            return { alreadyExists: true };
+            return { alreadyExists: true, word: existingRow };
         }
 
         const isTranslationSuccessful = translationStatus === 'ok'
@@ -372,7 +492,7 @@ async function kelimeyiGonder(
         console.log(`"${trimmed}" WordListener'a kaydedildi (Favori: ${!!isFavorite}). Kaynak: ${domain || 'Bilinmiyor'}`);
         ikonAnimasyonu();
         void enrichSavedExample(trimmed);
-        return { translationStatus: savedTranslationStatus };
+        return { translationStatus: savedTranslationStatus, word: newRow };
     } catch (err) {
         console.error('WordListener kayıt hatası:', err);
         throw err;

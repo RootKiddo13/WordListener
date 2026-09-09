@@ -188,7 +188,7 @@ document.addEventListener("DOMContentLoaded", function () {
         State.quiz.answers = [];
         State.quiz.active = true;
 
-        DOM.quizOverlay.style.display = "flex";
+        WL.OverlayMotion.show(DOM.quizOverlay, { from: "up" });
         if (DOM.quizOverlayBody) DOM.quizOverlayBody.scrollTop = 0;
         DOM.quizResult.style.display = "none";
         DOM.quizFeedback.style.display = "none";
@@ -442,7 +442,7 @@ document.addEventListener("DOMContentLoaded", function () {
     },
 
     close() {
-      DOM.quizOverlay.style.display = "none";
+      WL.OverlayMotion.hide(DOM.quizOverlay);
       if (DOM.quizOverlayBody) DOM.quizOverlayBody.scrollTop = 0;
       State.quiz.active = false;
       if (DOM.quizModeSubtitle) DOM.quizModeSubtitle.textContent = "";

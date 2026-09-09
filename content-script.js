@@ -13,6 +13,15 @@
                 window.__wordListenerContentScriptLoaded = true;
                 console.log('WordListener: Content script loaded successfully');
 
+                chrome.runtime.onMessage.addListener((message) => {
+                    if (message?.action !== 'flowWordSaved' || !message.word) return;
+                    window.postMessage({
+                        source: 'wordlistener-extension',
+                        type: 'FLOW_WORD_SAVED',
+                        word: message.word,
+                    }, window.location.origin);
+                });
+
                 window.addEventListener('message', (event) => {
                     const message = event.data;
                     if (
@@ -40,6 +49,7 @@
                     }
 
                     try {
+                        chrome.runtime.sendMessage({ action: 'registerWebApp' });
                         chrome.storage.local.get(['wordListenerWords'], (result) => {
                             if (chrome.runtime.lastError) {
                                 respond([], 'storage');
@@ -49,6 +59,51 @@
                         });
                     } catch {
                         respond([], 'reloaded');
+                    }
+                });
+
+                window.addEventListener('message', (event) => {
+                    const message = event.data;
+                    if (
+                        event.source !== window
+                        || message?.source !== 'wordlistener-web'
+                        || message?.type !== 'DELETE_EXTENSION_WORDS'
+                    ) return;
+
+                    const respond = (ok, error) => {
+                        window.postMessage({
+                            source: 'wordlistener-extension',
+                            type: 'DELETE_EXTENSION_WORDS_RESPONSE',
+                            requestId: message.requestId,
+                            ok,
+                            ...(error ? { error } : {})
+                        }, window.location.origin);
+                    };
+
+                    if (!chrome.runtime?.id) {
+                        respond(false, 'reloaded');
+                        return;
+                    }
+
+                    const words = Array.isArray(message.words)
+                        ? message.words.filter((word) => typeof word === 'string' && word.trim())
+                        : [];
+
+                    if (!words.length) {
+                        respond(true);
+                        return;
+                    }
+
+                    try {
+                        chrome.runtime.sendMessage({ action: 'unsaveWords', words }, (response) => {
+                            if (chrome.runtime.lastError) {
+                                respond(false, 'storage');
+                                return;
+                            }
+                            respond(Boolean(response?.success));
+                        });
+                    } catch {
+                        respond(false, 'reloaded');
                     }
                 });
 

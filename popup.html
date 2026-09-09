@@ -1,5 +1,5 @@
                             <!DOCTYPE html>
-                            <html lang="tr" data-theme="dark">
+                            <html lang="tr" data-theme="dark" class="wl-boot">
                             <head>
                                 <meta charset="UTF-8">
                                 <title>WordListener</title>
@@ -54,14 +54,14 @@
                                                 <span class="translate-lang-arrow">▼</span>
                                             </button>
                                             <div class="translate-lang-dropdown-menu" id="translateSourceLangMenu">
-                                                <button type="button" class="translate-lang-option" data-lang="en" data-flag="🇬🇧">🇬🇧 English (EN)</button>
-                                                <button type="button" class="translate-lang-option" data-lang="tr" data-flag="🇹🇷">🇹🇷 Türkçe (TR)</button>
-                                                <button type="button" class="translate-lang-option" data-lang="de" data-flag="🇩🇪">🇩🇪 Deutsch (DE)</button>
-                                                <button type="button" class="translate-lang-option" data-lang="fr" data-flag="🇫🇷">🇫🇷 Français (FR)</button>
-                                                <button type="button" class="translate-lang-option" data-lang="es" data-flag="🇪🇸">🇪🇸 Español (ES)</button>
-                                                <button type="button" class="translate-lang-option" data-lang="it" data-flag="🇮🇹">🇮🇹 Italiano (IT)</button>
-                                                <button type="button" class="translate-lang-option" data-lang="ru" data-flag="🇷🇺">🇷🇺 Русский (RU)</button>
-                                                <button type="button" class="translate-lang-option" data-lang="ar" data-flag="🇸🇦">🇸🇦 العربية (AR)</button>
+                                                <button type="button" class="translate-lang-option" data-lang="en" data-flag="🇬🇧">English</button>
+                                                <button type="button" class="translate-lang-option" data-lang="tr" data-flag="🇹🇷">Türkçe</button>
+                                                <button type="button" class="translate-lang-option" data-lang="de" data-flag="🇩🇪">Deutsch</button>
+                                                <button type="button" class="translate-lang-option" data-lang="fr" data-flag="🇫🇷">Français</button>
+                                                <button type="button" class="translate-lang-option" data-lang="es" data-flag="🇪🇸">Español</button>
+                                                <button type="button" class="translate-lang-option" data-lang="it" data-flag="🇮🇹">Italiano</button>
+                                                <button type="button" class="translate-lang-option" data-lang="ru" data-flag="🇷🇺">Русский</button>
+                                                <button type="button" class="translate-lang-option" data-lang="ar" data-flag="🇸🇦">العربية</button>
                                             </div>
                                         </div>
 
@@ -74,14 +74,14 @@
                                                 <span class="translate-lang-arrow">▼</span>
                                             </button>
                                             <div class="translate-lang-dropdown-menu" id="translateTargetLangMenu">
-                                                <button type="button" class="translate-lang-option" data-lang="en" data-flag="🇬🇧">🇬🇧 English (EN)</button>
-                                                <button type="button" class="translate-lang-option" data-lang="tr" data-flag="🇹🇷">🇹🇷 Türkçe (TR)</button>
-                                                <button type="button" class="translate-lang-option" data-lang="de" data-flag="🇩🇪">🇩🇪 Deutsch (DE)</button>
-                                                <button type="button" class="translate-lang-option" data-lang="fr" data-flag="🇫🇷">🇫🇷 Français (FR)</button>
-                                                <button type="button" class="translate-lang-option" data-lang="es" data-flag="🇪🇸">🇪🇸 Español (ES)</button>
-                                                <button type="button" class="translate-lang-option" data-lang="it" data-flag="🇮🇹">🇮🇹 Italiano (IT)</button>
-                                                <button type="button" class="translate-lang-option" data-lang="ru" data-flag="🇷🇺">🇷🇺 Русский (RU)</button>
-                                                <button type="button" class="translate-lang-option" data-lang="ar" data-flag="🇸🇦">🇸🇦 العربية (AR)</button>
+                                                <button type="button" class="translate-lang-option" data-lang="en" data-flag="🇬🇧">English</button>
+                                                <button type="button" class="translate-lang-option" data-lang="tr" data-flag="🇹🇷">Türkçe</button>
+                                                <button type="button" class="translate-lang-option" data-lang="de" data-flag="🇩🇪">Deutsch</button>
+                                                <button type="button" class="translate-lang-option" data-lang="fr" data-flag="🇫🇷">Français</button>
+                                                <button type="button" class="translate-lang-option" data-lang="es" data-flag="🇪🇸">Español</button>
+                                                <button type="button" class="translate-lang-option" data-lang="it" data-flag="🇮🇹">Italiano</button>
+                                                <button type="button" class="translate-lang-option" data-lang="ru" data-flag="🇷🇺">Русский</button>
+                                                <button type="button" class="translate-lang-option" data-lang="ar" data-flag="🇸🇦">العربية</button>
                                             </div>
                                         </div>
                                     </div>
@@ -163,6 +163,7 @@
                                         </button>
 
                                         <div id="quiz-mode-selector" class="quiz-mode-selector" role="region" aria-label="Mini Quiz modu" aria-hidden="true">
+                                            <div class="quiz-mode-selector__clip">
                                             <button type="button" id="quizModeSavedBtn" class="quiz-mode-selector__btn">
                                                 Kayıtlı Kelimeler
                                             </button>
@@ -216,6 +217,7 @@
                                                     <button type="button" class="quiz-cefr-mini-btn" data-quiz-count="50">50</button>
                                                 </div>
                                             </div>
+                                            </div>
                                         </div>
                                         </div>
 
@@ -246,6 +248,7 @@
                                             </div>
 
                                             <div id="cefr-random-reveal" class="cefr-random-reveal" aria-hidden="true">
+                                                <div class="cefr-random-reveal__clip">
                                                 <!-- CEFR Random Word — learning-style card (demo content; logic TBD) -->
                                                 <div class="cefr-section-title">RASTGELE KELİME</div>
                                                 <article class="cefr-random-learning-card" aria-label="CEFR rastgele kelime kartı">
@@ -275,6 +278,7 @@
                                                         </div>
                                                     </div>
                                                 </article>
+                                                </div>
                                             </div>
                                         </div>
                                     </div>
@@ -322,6 +326,24 @@
                                                 <span class="setting-text">Kaynak siteyi göster</span>
                                                 <label class="switch">
                                                     <input type="checkbox" id="showSourceDomainToggle">
+                                                    <span class="slider"></span>
+                                                </label>
+                                            </div>
+                                        </div>
+
+                                        <div class="settings-section">
+                                            <div class="section-label">FLOW</div>
+                                            <div class="setting-row">
+                                                <span class="setting-text">WordListener Flow</span>
+                                                <label class="switch">
+                                                    <input type="checkbox" id="flowEnabledToggle" checked>
+                                                    <span class="slider"></span>
+                                                </label>
+                                            </div>
+                                            <div class="setting-row">
+                                                <span class="setting-text">Flow kelimelerini listede tut</span>
+                                                <label class="switch">
+                                                    <input type="checkbox" id="flowKeepInPopupToggle" checked>
                                                     <span class="slider"></span>
                                                 </label>
                                             </div>
@@ -414,7 +436,7 @@
 
                                         <div class="quiz-overlay-header" style="display:flex; align-items:center; justify-content:space-between; padding:15px 15px 12px; border-bottom:1px solid var(--border);">
                                             <div style="display:flex; align-items:baseline; gap:7px;">
-                                                <span style="color:var(--accent); font-weight:700; font-size:15px;">Mini Quiz</span>
+                                                <span class="quiz-overlay-title">Mini Quiz</span>
                                                 <span id="quiz-mode-subtitle"></span>
                                             </div>
                                             <button id="closeQuizBtn" style="background:none; border:none; color:var(--text-mute); font-size:20px; cursor:pointer;">✕</button>
@@ -434,7 +456,7 @@
                                         <div id="quiz-main">
                                             <div id="quiz-question-box" style="background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:20px; text-align:center;">
                                                 <div style="font-size:11px; color:var(--text-mute); margin-bottom:8px;">Bu kelimenin anlamı nedir?</div>
-                                                <div id="quiz-word" style="font-size:24px; font-weight:700; color:var(--text-word); letter-spacing:-0.5px;"></div>
+                                                <div id="quiz-word"></div>
                                             </div>
 
                                             <div id="quiz-options"></div>
@@ -459,7 +481,7 @@
                                             <div style="font-size:48px;" id="quiz-result-emoji">🎉</div>
                                             <div style="color:var(--text-word); font-size:20px; font-weight:700;" id="quiz-result-title"></div>
                                             <div style="color:var(--text-mute); font-size:13px;" id="quiz-result-sub"></div>
-                                            <button id="quiz-restart-btn" style="background:#a6da95; color:#181926; border:none; border-radius:50px; padding:12px 32px; font-weight:800; font-size:13px; cursor:pointer; font-family:inherit;">
+                                            <button id="quiz-restart-btn" style="background:#a6da95; color:#181926; border:none; border-radius:50px; padding:12px 32px; font-weight:600; font-size:13px; cursor:pointer; font-family:inherit;">
                                             Tekrar Oyna
                                             </button>
                                         </div>
@@ -472,14 +494,20 @@
                                 <div id="match-game-overlay">
                                     <div class="match-game-header">
                                         <h2 class="match-game-title">Word Match</h2>
-                                        <button id="match-game-close-btn" class="match-game-close-btn" type="button">Close</button>
+                                        <button id="match-game-close-btn" class="match-game-close-btn" type="button">Kapat</button>
                                     </div>
                                     <div id="match-game-loading" class="match-game-loading" style="display:none;">
                                         <span>Yükleniyor…</span>
                                     </div>
                                     <div id="match-game-grid">
-                                        <div id="match-game-words" class="match-game-column match-game-words-col"></div>
-                                        <div id="match-game-meanings" class="match-game-column match-game-meanings-col"></div>
+                                        <div class="match-game-column match-game-words-col">
+                                            <div class="match-col-label">EN</div>
+                                            <div id="match-game-words" class="match-game-cards"></div>
+                                        </div>
+                                        <div class="match-game-column match-game-meanings-col">
+                                            <div class="match-col-label">TR</div>
+                                            <div id="match-game-meanings" class="match-game-cards"></div>
+                                        </div>
                                     </div>
                                     <div id="match-game-result" class="match-game-result" style="display:none;">
                                         <div class="match-game-result__emoji">🎉</div>
@@ -491,6 +519,8 @@
 
                                 <script src="translate-engine.js"></script>
                                 <script src="core.js"></script>
+                                <script src="overlay-motion.js"></script>
+                                <script src="boot-motion.js"></script>
                                 <script src="word-data.js"></script>
                                 <script src="cefr-widgets.js"></script>
                                 <script src="cefr-system.js"></script>

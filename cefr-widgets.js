@@ -16,6 +16,7 @@ document.addEventListener("DOMContentLoaded", function () {
   // Replaces CefrRevealFlow (hover-based) with click-only control
   const CefrSectionToggle = (() => {
     let isOpen = false;
+    let enterTimer = null;
 
     function syncChips() {
       const chips = DOM.cefrSectionCard?.querySelector(
@@ -23,6 +24,7 @@ document.addEventListener("DOMContentLoaded", function () {
       );
       if (!chips) return;
       chips.classList.toggle("cefr-section-card__chips--open", isOpen);
+      if (!isOpen) chips.classList.remove("cefr-random-entering");
       chips.setAttribute("aria-hidden", isOpen ? "false" : "true");
     }
 
@@ -30,7 +32,29 @@ document.addEventListener("DOMContentLoaded", function () {
       const reveal = DOM.cefrRandomReveal;
       if (!reveal) return;
       reveal.classList.toggle("is-open", isOpen);
+      if (!isOpen) reveal.classList.remove("cefr-random-entering");
       reveal.setAttribute("aria-hidden", isOpen ? "false" : "true");
+    }
+
+    function playEnter() {
+      const chips = DOM.cefrSectionCard?.querySelector(
+        ".cefr-section-card__chips",
+      );
+      const reveal = DOM.cefrRandomReveal;
+      if (enterTimer) {
+        clearTimeout(enterTimer);
+        enterTimer = null;
+      }
+      chips?.classList.remove("cefr-random-entering");
+      reveal?.classList.remove("cefr-random-entering");
+      if (reveal) void reveal.offsetWidth;
+      chips?.classList.add("cefr-random-entering");
+      reveal?.classList.add("cefr-random-entering");
+      enterTimer = setTimeout(() => {
+        chips?.classList.remove("cefr-random-entering");
+        reveal?.classList.remove("cefr-random-entering");
+        enterTimer = null;
+      }, 560);
     }
 
     function open() {
@@ -38,6 +62,7 @@ document.addEventListener("DOMContentLoaded", function () {
       isOpen = true;
       syncChips();
       syncCard();
+      playEnter();
       // Load initial word if needed
       const currentWord = WL.RandomWordCard.getCurrentWord();
       if (!currentWord || currentWord === "—") {
@@ -64,7 +89,9 @@ document.addEventListener("DOMContentLoaded", function () {
       const quizCard = DOM.quizSectionCard;
 
       // Check if click is inside CEFR section
-      const isInsideCefr = card && card.contains(e.target);
+      const isInsideCefr =
+        (card && card.contains(e.target)) ||
+        (DOM.cefrRandomReveal && DOM.cefrRandomReveal.contains(e.target));
       // Check if click is inside Quiz section
       const isInsideQuiz = quizCard && quizCard.contains(e.target);
 
@@ -128,6 +155,10 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     function collapse() {
+      if (enterTimer) {
+        clearTimeout(enterTimer);
+        enterTimer = null;
+      }
       isOpen = false;
       syncChips();
       syncCard();

@@ -2,7 +2,7 @@ window.WL = window.WL || {};
 
 /**
  * @module match-game
- * @role Prepares CEFR-level word–translation pairs and manages match-game overlay state (card selection, pairing logic, win detection) without owning list rendering.
+ * @role Prepares word–translation pairs from saved words (CEFR fill if needed) and manages match-game overlay state.
  * @exposes WL.MatchEngine
  * @depends-on WL.State, WL.DOM, WL.CEFR, WL.API
  */
@@ -29,6 +29,7 @@ document.addEventListener("DOMContentLoaded", function () {
       locked: false,
       matchedPairs: 0,
     };
+    let runId = 0;
 
     function resetState() {
       state.cefrLevel = null;
@@ -37,6 +38,37 @@ document.addEventListener("DOMContentLoaded", function () {
       state.selectedCards = [];
       state.locked = false;
       state.matchedPairs = 0;
+    }
+
+    function normalizeWord(word) {
+      return (word || "").trim().toLowerCase();
+    }
+
+    function isValidTranslation(word, translation) {
+      const text = (translation || "").trim();
+      if (!text) return false;
+      if (text.toLowerCase() === (word || "").trim().toLowerCase()) return false;
+      if (/^(\d+[,.]?\d*|\d{1,2})$/.test(text)) return false;
+      return true;
+    }
+
+    function makePair(word, translation, index) {
+      return {
+        pairId:
+          "pair-" +
+          index +
+          "-" +
+          Date.now() +
+          "-" +
+          word.toLowerCase().replace(/\s+/g, "-"),
+        word,
+        translation,
+      };
+    }
+
+    function applyPairs(pairs) {
+      state.pairs = pairs;
+      state.activeCards = generateCards(pairs);
     }
 
     function shuffle(arr) {
@@ -72,149 +104,155 @@ document.addEventListener("DOMContentLoaded", function () {
       };
     }
 
-    async function init(level) {
-      resetState();
-      state.cefrLevel = level;
-
-      try {
-        // Load words from saved library
-        console.log("[MatchEngine] Loading saved words for level:", level);
-        const cefrWords = await WL.CEFR.loadWordsForLevel(level);
-        console.log(
-          "[MatchEngine] CEFR words count:",
-          cefrWords?.length || 0,
-          "for level:",
-          level,
+    async function pairsFromSaved() {
+      const words = await WL.API.listele();
+      const eligible = [];
+      const seen = new Set();
+      for (const item of words || []) {
+        const word = (item.word || "").trim();
+        const translation = WL.Translate.formatMeaning(
+          (item.meaning || item.translation || "").trim(),
+          "Turkish",
         );
+        if (word.length < 2 || !isValidTranslation(word, translation)) continue;
+        const key = normalizeWord(word);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        eligible.push(makePair(word, translation, eligible.length));
+      }
+      return pickRandom(eligible, PAIR_COUNT);
+    }
 
-        if (!cefrWords?.length) {
-          console.error("[MatchEngine] No saved words found for match game");
-          return;
-        }
-
-        // CEFR words are simple strings, convert to objects
-        const pool = cefrWords.map((w) => ({ word: w }));
-        console.log("[MatchEngine] Pool sample:", pool.slice(0, 3));
-
-        const chosen = pickRandom(pool, PAIR_COUNT);
-        console.log("[MatchEngine] Chosen words:", chosen);
-
-        if (!chosen.length) {
-          console.warn(
-            "[MatchEngine] No eligible words found for level",
-            level,
-          );
-          return;
-        }
-
-        const pairs = [];
-        for (const item of chosen) {
-          const word = item?.word || "";
-          console.log("[MatchEngine] Translating word:", word);
-          // Translate CEFR word using Google Translate API
-          let translation = "";
-          try {
-            const result = await WL.Translate.translate({ text: word, source: "en", target: "tr" });
-            translation = WL.Translate.formatMeaning((result.ok ? result.translation : "").trim(), "Turkish");
-            console.log(
-              "[MatchEngine] Translate for",
-              word,
-              ":",
-              translation,
-              result.provider,
-            );
-          } catch (err) {
-            console.error(
-              "[MatchEngine] Translate error for",
-              word,
-              ":",
-              err,
-            );
-            translation = "";
-          }
-          // Validate translation - reject if it looks like garbage
-          if (
-            !translation ||
-            translation.toLowerCase() === word.toLowerCase() ||
-            /^(\d+[,.]?\d*|\d{1,2})$/.test(translation)
-          ) {
-            console.warn(
-              "[MatchEngine] Invalid translation for",
-              word,
-              ":",
-              translation,
-            );
-            translation = "";
-          }
-          // Skip if no valid translation found
-          if (!word || !translation) {
-            console.warn("[MatchEngine] Skipping word - no translation:", word);
-            continue;
-          }
-          pairs.push({
-            pairId:
-              "pair-" +
-              Date.now() +
-              "-" +
-              pairs.length +
-              "-" +
-              word.toLowerCase().replace(/\s+/g, "-"),
-            word,
-            translation,
-          });
-          if (pairs.length >= PAIR_COUNT) break;
-        }
-        console.log("[MatchEngine] Final pairs:", pairs);
-
-        state.pairs = pairs;
-        state.activeCards = generateCards(pairs);
-        console.log("[MatchEngine] activeCards:", state.activeCards);
+    async function translateWord(word) {
+      try {
+        const result = await WL.Translate.translate({
+          text: word,
+          source: "en",
+          target: "tr",
+        });
+        return WL.Translate.formatMeaning(
+          (result.ok ? result.translation : "").trim(),
+          "Turkish",
+        );
       } catch (err) {
-        console.error("[MatchEngine] init() error:", err);
+        console.warn("[MatchEngine] Translate error for", word, err);
+        return "";
+      }
+    }
+
+    async function pairsFromCefr(level, needed, excludeWords) {
+      if (needed <= 0) return [];
+      const cefrWords = await WL.CEFR.loadWordsForLevel(level);
+      if (!cefrWords?.length) return [];
+      const exclude = new Set(
+        (excludeWords || []).map((word) => normalizeWord(word)),
+      );
+      const candidates = shuffle(
+        cefrWords
+          .map((item) =>
+            typeof item === "string" ? item.trim() : String(item || "").trim(),
+          )
+          .filter((word) => word && !exclude.has(normalizeWord(word))),
+      );
+      const batch = candidates.slice(0, Math.max(needed * 3, needed));
+      const results = await Promise.all(
+        batch.map(async (word) => ({
+          word,
+          translation: await translateWord(word),
+        })),
+      );
+      const pairs = [];
+      for (const { word, translation } of results) {
+        if (!isValidTranslation(word, translation)) continue;
+        pairs.push(makePair(word, translation, 100 + pairs.length));
+        if (pairs.length >= needed) break;
+      }
+      return pairs;
+    }
+
+    function renderSkeleton() {
+      const wordsCol = document.getElementById("match-game-words");
+      const meaningsCol = document.getElementById("match-game-meanings");
+      if (!wordsCol || !meaningsCol) return;
+      wordsCol.innerHTML = "";
+      meaningsCol.innerHTML = "";
+      for (let i = 0; i < PAIR_COUNT; i++) {
+        const wordEl = document.createElement("div");
+        wordEl.className = "match-card match-card--skeleton";
+        wordsCol.appendChild(wordEl);
+        const meaningEl = document.createElement("div");
+        meaningEl.className = "match-card match-card--skeleton";
+        meaningsCol.appendChild(meaningEl);
       }
     }
 
     async function start(level) {
-      console.log("[MatchEngine] start() called with level:", level);
+      const token = ++runId;
       const resolvedLevel =
         level ||
         State.quiz?.cefrLevel ||
         (typeof WL.CEFR?.getSelectedLevel === "function"
           ? WL.CEFR.getSelectedLevel()
-          : "");
-      console.log("[MatchEngine] resolvedLevel:", resolvedLevel);
+          : "") ||
+        "A1";
 
-      // Show overlay and reset UI
+      resetState();
+      state.cefrLevel = resolvedLevel;
+      state.locked = true;
+
       const overlay = document.getElementById(OVERLAY_ID);
       const grid = document.getElementById(GRID_ID);
       const result = document.getElementById(RESULT_ID);
-      console.log(
-        "[MatchEngine] overlay element:",
-        !!overlay,
-        "grid element:",
-        !!grid,
-      );
-      if (overlay) overlay.style.display = "flex";
+      if (overlay) WL.OverlayMotion.show(overlay, { from: "up" });
       if (grid) grid.style.display = "";
       if (result) result.style.display = "none";
+      renderSkeleton();
 
       try {
-        await init(resolvedLevel);
-        console.log("[MatchEngine] activeCards", state.activeCards);
+        const saved = await pairsFromSaved();
+        if (token !== runId) return;
+
+        if (saved.length >= PAIR_COUNT) {
+          applyPairs(saved);
+          state.locked = false;
+          renderGrid();
+          return;
+        }
+
+        const extra = await pairsFromCefr(
+          resolvedLevel,
+          PAIR_COUNT - saved.length,
+          saved.map((pair) => pair.word),
+        );
+        if (token !== runId) return;
+
+        const pairs = [...saved, ...extra].slice(0, PAIR_COUNT);
+        if (!pairs.length) {
+          state.activeCards = { words: [], translations: [] };
+          state.locked = false;
+          renderGrid();
+          return;
+        }
+        applyPairs(pairs);
+        state.locked = false;
         renderGrid();
       } catch (err) {
         console.error("[MatchEngine] Error during start:", err);
+        if (token !== runId) return;
+        state.locked = false;
+        renderGrid();
       }
     }
 
     function close() {
+      runId += 1;
       const overlay = document.getElementById(OVERLAY_ID);
       const grid = document.getElementById(GRID_ID);
       const result = document.getElementById(RESULT_ID);
       const wordsCol = document.getElementById("match-game-words");
       const meaningsCol = document.getElementById("match-game-meanings");
 
-      if (overlay) overlay.style.display = "none";
+      if (overlay) WL.OverlayMotion.hide(overlay);
       // Clear column contents, not the grid structure!
       if (wordsCol) wordsCol.innerHTML = "";
       if (meaningsCol) meaningsCol.innerHTML = "";
@@ -290,6 +328,25 @@ document.addEventListener("DOMContentLoaded", function () {
         el.addEventListener("click", () => handleCardClick(el));
         meaningsCol.appendChild(el);
       }
+
+      const stampEnter = (col) => {
+        Array.from(col.children).forEach((el, index) => {
+          el.style.setProperty("--i", String(index));
+          el.classList.add("wl-match-enter");
+        });
+      };
+      stampEnter(wordsCol);
+      stampEnter(meaningsCol);
+      setTimeout(() => {
+        wordsCol.querySelectorAll(".wl-match-enter").forEach((el) => {
+          el.classList.remove("wl-match-enter");
+          el.style.removeProperty("--i");
+        });
+        meaningsCol.querySelectorAll(".wl-match-enter").forEach((el) => {
+          el.classList.remove("wl-match-enter");
+          el.style.removeProperty("--i");
+        });
+      }, 700);
     }
 
     /**
@@ -346,7 +403,6 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     return {
-      init,
       start,
       close,
       renderGrid,

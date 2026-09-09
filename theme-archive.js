@@ -22,6 +22,7 @@ document.addEventListener("DOMContentLoaded", function () {
           "pronunciationVolume",
           "showNotifications",
           "showSourceDomain",
+          "wordListenerFlow",
         ],
         (result) => {
           State.theme = result.theme || "dark";
@@ -32,6 +33,9 @@ document.addEventListener("DOMContentLoaded", function () {
             : 0.8;
           State.showNotifications = result.showNotifications !== false;
           State.showSourceDomain = result.showSourceDomain === true;
+          const flow = result.wordListenerFlow;
+          State.flowEnabled = typeof flow === "boolean" ? flow : flow?.enabled !== false;
+          State.flowKeepInPopup = flow?.preferences?.keepInPopup !== false;
 
           this.apply(State.theme);
           this.syncUI();
@@ -74,6 +78,12 @@ document.addEventListener("DOMContentLoaded", function () {
       }
       if (DOM.showSourceDomainToggle) {
         DOM.showSourceDomainToggle.checked = State.showSourceDomain;
+      }
+      if (DOM.flowEnabledToggle) {
+        DOM.flowEnabledToggle.checked = State.flowEnabled !== false;
+      }
+      if (DOM.flowKeepInPopupToggle) {
+        DOM.flowKeepInPopupToggle.checked = State.flowKeepInPopup !== false;
       }
     },
   };

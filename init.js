@@ -4,13 +4,15 @@ window.WL = window.WL || {};
  * @module init
  * @role Popup bootstrap: runs all module init() routines in a guarded sequence, renders the word list on load, and triggers failed-translation repair via the API.
  * @exposes none
- * @depends-on WL.State, WL.DOM, WL.WordData, WL.RecentlyDeleted, WL.RecentlyDeletedTags, WL.ThemeEngine, WL.CefrSectionToggle, WL.QuizSectionReveal, WL.RandomWordCard, WL.CEFR, WL.QuizCefrMiniPanel, WL.QuizCountSelector, WL.QuizTagMiniPanel, WL.Search, WL.TranslateEngine, WL.TagManager, WL.WordList, WL.API
+ * @depends-on WL.State, WL.DOM, WL.BootMotion, WL.WordData, WL.RecentlyDeleted, WL.RecentlyDeletedTags, WL.ThemeEngine, WL.CefrSectionToggle, WL.QuizSectionReveal, WL.RandomWordCard, WL.CEFR, WL.QuizCefrMiniPanel, WL.QuizCountSelector, WL.QuizTagMiniPanel, WL.Search, WL.TranslateEngine, WL.TagManager, WL.WordList, WL.API
  */
 
 document.addEventListener("DOMContentLoaded", function () {
   "use strict";
   const State = WL.State;
   const DOM = WL.DOM;
+
+  WL.BootMotion.playChrome();
 
   // ── [INITIALIZATION] ───────────────────────────────────────
   const initializers = [
@@ -38,12 +40,15 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   });
 
-  WL.WordList.render().catch((err) => {
-    console.error("WordListener WordList.render failed:", err);
-    if (DOM.listDiv) {
-      DOM.listDiv.innerHTML = `<p style="color:red; font-size:11px; text-align:center; margin-top:20px;">Popup yüklenirken bir hata oluştu.</p>`;
-    }
-  });
+  WL.WordList.render()
+    .then(() => WL.BootMotion.playList(DOM.listDiv))
+    .catch((err) => {
+      console.error("WordListener WordList.render failed:", err);
+      if (DOM.listDiv) {
+        DOM.listDiv.innerHTML = `<p style="color:red; font-size:11px; text-align:center; margin-top:20px;">Popup yüklenirken bir hata oluştu.</p>`;
+      }
+      WL.BootMotion.playList(DOM.listDiv);
+    });
 
   // Popup her açıldığında daha önce başarısız olmuş çevirileri sırayla onar.
   void WL.API.repairFailedTranslations()
