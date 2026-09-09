@@ -38,23 +38,22 @@ import {
   type SiteLanguage,
   type UserSettings,
 } from './settings'
-import type { CaptureSource, InboxStatus, WordRecord } from './types'
+import type { CaptureSource, DeletedFrom, InboxStatus, WordRecord } from './types'
 import { CopyButton } from './copy-actions'
 import { TtsButton, playTts, stopTts } from './tts'
 import trashRedIcon from './assets/trash-red.png'
 import starFilledIcon from './assets/star-filled.png'
-import starOutlineIcon from './assets/star-outline.png'
 import libraryIcon from './assets/library-icon.png'
 import inboxIcon from './assets/inbox-icon.png'
 import explorerIcon from './assets/explorer-icon.png'
 import translatorIcon from './assets/translator-icon.png'
 import studyIcon from './assets/study-icon.png'
 import sessionsIcon from './assets/sessions-icon.png'
+import youtubeIcon from './assets/youtube-icon.png'
 import settingsIcon from './assets/settings-icon.png'
 import importExportIcon from './assets/import-export-icon.svg'
 import logoIcon from './assets/logo-icon.png'
 import extensionIcon from './assets/extension-icon.png'
-import flowIcon from './assets/flow-icon.png'
 import moveUpIcon from './assets/move-up-icon.png'
 import moveDownIcon from './assets/move-down-icon.png'
 import addIcon from './assets/add-icon.png'
@@ -119,13 +118,40 @@ import { prepareCatalogStudyPool } from './lib/catalog-study'
 import { filterStudyPoolWords, normalizeCefrLevels, resolvePoolWords } from './lib/study-pool'
 import { getPassageById, difficultyToCefr, passageQuestionId, passagesForLevels, pickPassage, loadListeningCatalog, LISTENING_DIFFICULTIES, type ListeningDifficulty } from './lib/listening-passages'
 import { PassageListeningSession } from './components/PassageListeningSession'
-import { ExtensionBridgeError, requestExtensionWords } from './extension-bridge'
+import { buildWatchSessions, type WatchSession, watchSessionHasRemainingWords, watchSessionIdForWord } from './lib/watch-sessions'
+import { extensionWordsToDelete } from './lib/extension-delete'
+import {
+  dismissWatchSession,
+  dismissWatchSessions,
+  loadDismissedWatchSessions,
+  restoreDismissedWatchSessions,
+  saveDismissedWatchSessions,
+} from './lib/watch-dismissed'
+import {
+  addTombstones,
+  applyTombstonesToWords,
+  dropAdaptiveScores,
+  dropManualOrderIds,
+  isDeletedFrom,
+  liftTombstonesForWords,
+  loadDeletedWordTombstones,
+  restoreDeletedByIds,
+  saveDeletedWordTombstones,
+  softDeleteByIds,
+  permanentlyDeleteByIds,
+  type DeletedWordTombstones,
+} from './lib/deleted-words'
+import { ExtensionBridgeError, requestExtensionDelete, requestExtensionWords, subscribeToFlowWordSaved } from './extension-bridge'
 import { I18nProvider, createTranslator, languageLabelKey, localeTag, useI18n, useLocale, type MessageKey } from './i18n'
 import { SiGithub, SiX, SiYoutube } from 'react-icons/si'
 import { BotIcon, ChevronLeft, ChevronRight, Shuffle, Sparkles } from 'lucide-react'
 import { FilterMenu, type FilterMenuOption } from './components/FilterMenu'
+import { AnimatedReveal } from './components/AnimatedReveal'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { LearningStatsPanel } from './components/LearningStatsPanel'
+import { WatchSessionsPage } from './components/WatchSessionsPage'
+import { DeletedWordsPage } from './components/DeletedWordsPage'
+import { FavoriteIcon, StarButton } from './components/StarButton'
 import { MaturityBadge } from './components/MaturityBadge'
 import { ExtensionOnboardingPanel } from './components/ExtensionOnboardingPanel'
 import { LibraryEmptyOnboarding } from './components/LibraryEmptyOnboarding'
@@ -177,7 +203,7 @@ import './styles.css'
 
 type ViewMode = 'list' | 'grid'
 type OriginFilter = 'all' | 'extension' | 'flow'
-type Page = 'library' | 'detail' | 'explorer' | 'learning' | 'study' | 'sessions' | 'translator' | 'settings' | 'import-export' | 'auth'
+type Page = 'library' | 'detail' | 'explorer' | 'learning' | 'study' | 'sessions' | 'watch' | 'translator' | 'settings' | 'import-export' | 'deleted-words' | 'auth'
 type InboxTab = 'new' | 'later'
 type DateFilter = 'all' | '7' | '30' | 'older'
 type ContextTab = 'overview' | 'examples' | 'synonyms' | 'notes' | 'history'
@@ -210,6 +236,7 @@ const navSections = [
     label: 'Explore',
     items: [
       { label: 'Explorer', icon: '◈' },
+      { label: 'Watch', icon: '▸' },
       { label: 'Translator', icon: '文' },
     ],
   },
@@ -224,6 +251,7 @@ const navSections = [
     label: 'Settings',
     items: [
       { label: 'Settings', icon: '⚙' },
+      { label: 'Deleted words', icon: '⌫', count: 'deleted' },
       { label: 'Import / Export', icon: '⇄' },
     ],
   },
@@ -234,10 +262,12 @@ const navAssetIcons: Record<string, string> = {
   Favorites: starFilledIcon,
   Inbox: inboxIcon,
   Explorer: explorerIcon,
+  Watch: youtubeIcon,
   Translator: translatorIcon,
   Study: studyIcon,
   Sessions: sessionsIcon,
   Settings: settingsIcon,
+  'Deleted words': trashRedIcon,
   'Import / Export': importExportIcon,
 }
 
@@ -266,11 +296,22 @@ const ORIGIN_BADGE_LABEL: Record<CaptureSource, MessageKey> = {
   web: 'origin.web',
 }
 
+function FilterFlowIcon() {
+  return (
+    <span className="filter-flow-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2" />
+        <path d="M9.6 12.6a2 2 0 1 1 1.4 3.4H2" />
+        <path d="M12.2 17.2a2.5 2.5 0 1 1 1.4 4.3H2" />
+      </svg>
+    </span>
+  )
+}
+
 function OriginBadge({ source, t }: { source: CaptureSource; t: (key: MessageKey) => string }) {
   const label = t(ORIGIN_BADGE_LABEL[source])
   return (
     <span className={`origin-badge origin-badge--${source}`} title={label}>
-      {source === 'flow' && <img src={flowIcon} alt="" className="origin-badge__icon" />}
       {label}
     </span>
   )
@@ -352,6 +393,9 @@ function App() {
   const [sessions, setSessions] = useState<StudySession[]>(loadSessions)
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null)
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null)
+  const [selectedWatchSessionId, setSelectedWatchSessionId] = useState<string | null>(null)
+  const [dismissedWatchSessionIds, setDismissedWatchSessionIds] = useState<string[]>(() => loadDismissedWatchSessions())
+  const [deletedTombstones, setDeletedTombstones] = useState<DeletedWordTombstones>(() => loadDeletedWordTombstones())
   const [sessionStatusFilter, setSessionStatusFilter] = useState<SessionStatusFilter>('all')
   const [studyHubVisible, setStudyHubVisible] = useState(true)
   const [studyMode, setStudyMode] = useState<StudyMode>('Flashcards')
@@ -400,7 +444,10 @@ function App() {
     sessions,
     presets,
     learningGoals,
-  }), [adaptiveScores, learningGoals, manualOrder, presets, reviewsPaused, sessions, settings, words])
+    dismissedWatchSessions: dismissedWatchSessionIds,
+    deletedWordIds: deletedTombstones.ids,
+    deletedWordKeys: deletedTombstones.keys,
+  }), [adaptiveScores, deletedTombstones, dismissedWatchSessionIds, learningGoals, manualOrder, presets, reviewsPaused, sessions, settings, words])
   const applyAppState = useCallback((state: AppStateParts) => {
     setWords(state.words)
     setManualOrder(state.manualOrder)
@@ -410,6 +457,8 @@ function App() {
     setSessions(state.sessions)
     setPresets(state.presets)
     setLearningGoals(state.learningGoals)
+    setDismissedWatchSessionIds(state.dismissedWatchSessions)
+    setDeletedTombstones({ ids: state.deletedWordIds, keys: state.deletedWordKeys })
   }, [])
   const handleFirstSyncSuccess = useCallback(() => {
     if (!shouldShowFirstSyncToast()) return
@@ -501,6 +550,8 @@ function App() {
   }, [])
   const wordsRef = useRef(words)
   wordsRef.current = words
+  const deletedTombstonesRef = useRef(deletedTombstones)
+  deletedTombstonesRef.current = deletedTombstones
   const primaryNavRef = useRef<HTMLElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const tabsRef = useRef<HTMLDivElement>(null)
@@ -572,8 +623,8 @@ function App() {
   }, [page, sessions])
 
   useEffect(() => {
-    saveAdaptiveScores(adaptiveScores)
-  }, [adaptiveScores])
+    saveDeletedWordTombstones(deletedTombstones)
+  }, [deletedTombstones])
 
   useEffect(() => {
     saveReviewsPaused(reviewsPaused)
@@ -606,12 +657,39 @@ function App() {
   useEffect(() => {
     if (!user) return
     notifyDataChanged()
-  }, [user, words, manualOrder, settings, adaptiveScores, reviewsPaused, sessions, presets, learningGoals])
+  }, [user, words, manualOrder, settings, adaptiveScores, reviewsPaused, sessions, presets, learningGoals, dismissedWatchSessionIds])
 
   const activeWords = useMemo(
     () => words.filter((word) => !word.archived && !word.ephemeral),
     [words],
   )
+
+  const dismissedWatchSessionSet = useMemo(
+    () => new Set(dismissedWatchSessionIds),
+    [dismissedWatchSessionIds],
+  )
+
+  useEffect(() => {
+    if (page !== 'watch') {
+      setSelectedWatchSessionId(null)
+      return
+    }
+
+    const watchSessions = buildWatchSessions(
+      activeWords,
+      (word) => displayedMeaning(word, settings.targetLanguage),
+      { dismissedIds: dismissedWatchSessionSet },
+    )
+    setSelectedWatchSessionId((current) => {
+      if (current && watchSessions.some((session) => session.id === current)) return current
+      return watchSessions[0]?.id ?? null
+    })
+  }, [activeWords, dismissedWatchSessionSet, page, settings.targetLanguage])
+
+  useEffect(() => {
+    if (page !== 'watch') return
+    void syncExtensionWords({ keepFilter: true })
+  }, [page])
 
   const archivedWords = useMemo(
     () => words.filter((word) => word.archived && !word.ephemeral),
@@ -855,7 +933,7 @@ function App() {
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
-      if (page === 'settings' || page === 'import-export') return
+      if (page === 'settings' || page === 'import-export' || page === 'deleted-words') return
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         searchInputRef.current?.focus()
@@ -1358,7 +1436,78 @@ function App() {
     setContextPanelOpen(true)
   }
 
+  function syncExtensionDeletes(ids: string[]) {
+    const keys = extensionWordsToDelete(wordsRef.current, ids)
+    if (!keys.length) return
+    void requestExtensionDelete(keys)
+  }
+
+  function liftTombstones(records: Pick<WordRecord, 'id' | 'word'>[]) {
+    if (!records.length) return
+    setDeletedTombstones((current) => liftTombstonesForWords(current, records))
+  }
+
+  function softDeleteWords(ids: string[], from: DeletedFrom) {
+    if (!ids.length) return
+    syncExtensionDeletes(ids)
+    setWords((currentWords) => softDeleteByIds(currentWords, ids, from))
+    setSelectedLibraryIds((current) => current.filter((id) => !ids.includes(id)))
+    if (selectedId && ids.includes(selectedId)) {
+      const nextId = visibleWords.find((word) => word.id !== selectedId && !ids.includes(word.id))?.id ?? null
+      setSelectedId(nextId)
+      setContextSource(nextId ? 'library' : null)
+    }
+  }
+
+  function restoreDeletedWords(ids: string[], extra?: Partial<WordRecord>) {
+    if (!ids.length) return
+    const records = wordsRef.current.filter((word) => ids.includes(word.id))
+    liftTombstones(records)
+    setWords((currentWords) => {
+      const restored = restoreDeletedByIds(currentWords, ids)
+      if (!extra || !Object.keys(extra).length) return restored
+      const idSet = new Set(ids)
+      return restored.map((word) => {
+        if (!idSet.has(word.id)) return word
+        const next = { ...word, ...extra, archived: false }
+        delete next.deletedAt
+        delete next.deletedFrom
+        return next
+      })
+    })
+  }
+
+  function permanentlyDeleteWords(ids: string[]) {
+    if (!ids.length) return
+    const removed = wordsRef.current.filter((word) => ids.includes(word.id))
+    if (!removed.length) return
+    syncExtensionDeletes(ids)
+    setDeletedTombstones((current) => addTombstones(current, removed))
+    const result = permanentlyDeleteByIds(wordsRef.current, ids)
+    setWords(result.words)
+    setManualOrder((current) => dropManualOrderIds(current, ids))
+    setAdaptiveScores((current) => dropAdaptiveScores(current, ids))
+    setSelectedLibraryIds((current) => current.filter((id) => !ids.includes(id)))
+    if (selectedId && ids.includes(selectedId)) {
+      setSelectedId(null)
+      setContextSource(null)
+    }
+  }
+
   function updateWord(id: string, update: Partial<WordRecord>) {
+    if (update.archived === true) {
+      const from = isDeletedFrom(update.deletedFrom) ? update.deletedFrom : 'library'
+      softDeleteWords([id], from)
+      return
+    }
+    if (update.archived === false) {
+      const extra = { ...update }
+      delete extra.archived
+      delete extra.deletedAt
+      delete extra.deletedFrom
+      restoreDeletedWords([id], extra)
+      return
+    }
     setWords((currentWords) =>
       currentWords.map((word) => (word.id === id ? { ...word, ...update } : word)),
     )
@@ -1366,6 +1515,26 @@ function App() {
 
   function updateWordsByIds(ids: string[], update: Partial<WordRecord> | ((word: WordRecord) => Partial<WordRecord>)) {
     const idSet = new Set(ids)
+    const archiveIds = typeof update === 'function'
+      ? ids.filter((id) => {
+          const word = wordsRef.current.find((entry) => entry.id === id)
+          return Boolean(word && update(word).archived === true)
+        })
+      : update.archived === true ? ids : []
+    const restoreIds = typeof update === 'function'
+      ? ids.filter((id) => {
+          const word = wordsRef.current.find((entry) => entry.id === id)
+          return Boolean(word && update(word).archived === false)
+        })
+      : update.archived === false ? ids : []
+    if (archiveIds.length) {
+      softDeleteWords(archiveIds, 'library')
+      return
+    }
+    if (restoreIds.length) {
+      restoreDeletedWords(restoreIds)
+      return
+    }
     setWords((currentWords) => currentWords.map((word) => {
       if (!idSet.has(word.id)) return word
       const patch = typeof update === 'function' ? update(word) : update
@@ -1404,19 +1573,50 @@ function App() {
   function bulkArchiveLibrary() {
     if (!selectedLibraryIds.length) return
     const ids = selectedLibraryIds
-    updateWordsByIds(ids, { archived: true })
-    if (selectedId && ids.includes(selectedId)) {
-      const nextId = visibleWords.find((word) => word.id !== selectedId && !ids.includes(word.id))?.id ?? null
-      setSelectedId(nextId)
-      setContextSource(nextId ? 'library' : null)
-    }
+    softDeleteWords(ids, 'library-bulk')
     setSelectedLibraryIds([])
   }
 
   function bulkRestoreLibrary() {
     if (!selectedLibraryIds.length) return
-    updateWordsByIds(selectedLibraryIds, { archived: false })
+    restoreDeletedWords(selectedLibraryIds)
     setSelectedLibraryIds([])
+  }
+
+  function removeWatchSession(sessionId: string) {
+    removeWatchSessions([sessionId])
+  }
+
+  function removeWatchSessions(sessionIds: string[]) {
+    if (!sessionIds.length) return
+    setDismissedWatchSessionIds((current) => {
+      const next = dismissWatchSessions(current, sessionIds)
+      saveDismissedWatchSessions(next)
+      return next
+    })
+    setSelectedWatchSessionId((current) => (current && sessionIds.includes(current) ? null : current))
+  }
+
+  function archiveWatchSession(session: WatchSession) {
+    archiveWatchSessions([session])
+  }
+
+  function archiveWatchSessions(sessions: WatchSession[]) {
+    const ids = sessions.flatMap((session) => session.words.map((entry) => entry.id))
+    if (!ids.length) return
+    softDeleteWords(ids, 'watch-session')
+    const removedIds = new Set(sessions.map((session) => session.id))
+    setSelectedWatchSessionId((current) => (current && removedIds.has(current) ? null : current))
+  }
+
+  function archiveWatchWords(wordIds: string[]) {
+    if (!wordIds.length) return
+    const excluding = new Set(wordIds)
+    softDeleteWords(wordIds, 'watch-word')
+    setSelectedWatchSessionId((current) => {
+      if (!current) return current
+      return watchSessionHasRemainingWords(wordsRef.current, current, excluding) ? current : null
+    })
   }
 
   function saveSynonym(synonym: string) {
@@ -1432,6 +1632,7 @@ function App() {
       source: 'Library',
       cefr: resolveCefrLevel(synonym) as WordRecord['cefr'] | undefined,
     })
+    liftTombstones([newWord])
     setWords((currentWords) => [newWord, ...currentWords])
     setManualOrder((currentOrder) => [newWord.id, ...currentOrder])
     setSelectedId(newWord.id)
@@ -1447,6 +1648,7 @@ function App() {
 
     const existingWord = words.find((candidate) => candidate.word.toLocaleLowerCase() === word.toLocaleLowerCase())
     if (existingWord) {
+      if (existingWord.archived) updateWord(existingWord.id, { archived: false })
       setSelectedId(existingWord.id)
       setContextSource('library')
       setIsAddFormOpen(false)
@@ -1479,6 +1681,7 @@ function App() {
     }), settings.targetLanguage, meaning)
     newWord.translation = formatMeaningText(meaning, settings.targetLanguage)
 
+    liftTombstones([newWord])
     setWords((currentWords) => [newWord, ...currentWords])
     setManualOrder((currentOrder) => [newWord.id, ...currentOrder])
     setSelectedId(newWord.id)
@@ -1506,25 +1709,63 @@ function App() {
     saveLearningGoals(resetGoals)
   }
 
-  async function syncExtensionWords(options?: { keepFilter?: boolean; origin?: OriginFilter }) {
+  async function syncExtensionWords(options?: { keepFilter?: boolean; origin?: OriginFilter; silent?: boolean; timeoutMs?: number }) {
     setExtensionLoading(true)
     setExtensionError('')
     try {
-      const extensionWords = await requestExtensionWords()
-      const result = mergeExtensionWords(words, extensionWords)
-      setWords(result.words)
+      const extensionWords = await requestExtensionWords(options?.timeoutMs ?? 5000)
+      const result = mergeExtensionWords(wordsRef.current, extensionWords)
+      const words = applyTombstonesToWords(result.words, deletedTombstonesRef.current)
+      const importedIds = result.importedIds.filter((id) => words.some((word) => word.id === id))
+      setWords(words)
       setManualOrder((currentOrder) => [
-        ...result.importedIds,
-        ...currentOrder.filter((id) => !result.importedIds.includes(id)),
+        ...importedIds,
+        ...currentOrder.filter((id) => !importedIds.includes(id)),
       ])
+      if (importedIds.length) {
+        const restoredSessionIds = importedIds.flatMap((id) => {
+          const word = result.words.find((entry) => entry.id === id)
+          if (!word) return []
+          const sessionId = watchSessionIdForWord(word)
+          return sessionId ? [sessionId] : []
+        })
+        if (restoredSessionIds.length) {
+          setDismissedWatchSessionIds((current) => {
+            const next = restoreDismissedWatchSessions(current, restoredSessionIds)
+            saveDismissedWatchSessions(next)
+            return next
+          })
+        }
+      }
       if (!options?.keepFilter) setOriginFilter(options?.origin ?? 'extension')
-      if (!extensionWords.length) setExtensionError(t('ext.none'))
+      if (!extensionWords.length && !options?.silent) setExtensionError(t('ext.none'))
     } catch (error: unknown) {
-      setExtensionError(error instanceof ExtensionBridgeError && error.code === 'reloaded' ? t('ext.reloaded') : t('ext.fail'))
+      if (!options?.silent) {
+        setExtensionError(error instanceof ExtensionBridgeError && error.code === 'reloaded' ? t('ext.reloaded') : t('ext.fail'))
+      }
     } finally {
       setExtensionLoading(false)
     }
   }
+
+  useEffect(() => {
+    const unsubscribe = subscribeToFlowWordSaved((rawWord) => {
+      const result = mergeExtensionWords(wordsRef.current, [rawWord])
+      const nextWords = applyTombstonesToWords(result.words, deletedTombstonesRef.current)
+      setWords(nextWords)
+      if (result.importedIds.length) {
+        setManualOrder((currentOrder) => [
+          ...result.importedIds,
+          ...currentOrder.filter((id) => !result.importedIds.includes(id)),
+        ])
+      }
+      setExtensionError('')
+    })
+
+    // Existing Flow saves should also appear when the library tab is opened.
+    void syncExtensionWords({ keepFilter: true, silent: true, timeoutMs: 1500 })
+    return unsubscribe
+  }, [])
 
   function handleOriginFilterClick(next: Exclude<OriginFilter, 'all'>) {
     if (originFilter === next) {
@@ -1924,6 +2165,7 @@ function App() {
 
     const existingWord = words.find((candidate) => candidate.word.toLocaleLowerCase() === word.toLocaleLowerCase())
     if (existingWord) {
+      if (existingWord.archived) updateWord(existingWord.id, { archived: false })
       setSelectedId(existingWord.id)
       setContextSource('library')
       setPage('library')
@@ -1932,6 +2174,7 @@ function App() {
 
     const newWord = withLocalizedMeaning(createWordRecord({ word, meaning: translation, source: '', cefr: resolveCefrLevel(word) as WordRecord['cefr'] | undefined }), settings.targetLanguage, translation)
     newWord.translation = formatMeaningText(translation, settings.targetLanguage)
+    liftTombstones([newWord])
     setWords((currentWords) => [newWord, ...currentWords])
     setManualOrder((currentOrder) => [newWord.id, ...currentOrder])
     setSelectedId(newWord.id)
@@ -1965,6 +2208,7 @@ function App() {
       synonyms: entry.synonyms,
       inboxStatus: 'new',
     })
+    liftTombstones([newWord])
     setWords((currentWords) => [newWord, ...currentWords])
     setManualOrder((currentOrder) => [newWord.id, ...currentOrder])
     setSelectedId(newWord.id)
@@ -1998,6 +2242,7 @@ function App() {
       '',
     )
     newWord.inboxStatus = 'new'
+    liftTombstones([newWord])
     setWords((currentWords) => [newWord, ...currentWords])
     setManualOrder((currentOrder) => [newWord.id, ...currentOrder])
   }
@@ -2027,6 +2272,7 @@ function App() {
       additions.push(newWord)
     }
     if (!additions.length) return
+    liftTombstones(additions)
     setWords((currentWords) => [...additions, ...currentWords])
     setManualOrder((currentOrder) => [...additions.map((word) => word.id), ...currentOrder])
   }
@@ -2180,6 +2426,8 @@ function App() {
 
     setWords(result.words)
     setManualOrder(result.manualOrder)
+    const recaptured = result.words.filter((word) => result.addedIds.includes(word.id) || result.restoredIds.includes(word.id))
+    liftTombstones(recaptured)
     if (result.adaptiveScores) setAdaptiveScores(result.adaptiveScores)
     if (typeof result.reviewsPaused === 'boolean') {
       setReviewsPaused(result.reviewsPaused)
@@ -2197,11 +2445,18 @@ function App() {
     }))
   }
 
+  function startWatchStudy(wordIds: string[]) {
+    if (!wordIds.length) return
+    void beginStudySession('Flashcards', wordIds.length, 'all', t('watch.studyTitle'), wordIds)
+  }
+
   const isSettingsPage = page === 'settings' || page === 'import-export'
+  const isDeletedWordsPage = page === 'deleted-words'
   const isDetailPage = page === 'detail'
   const isLearningPage = page === 'learning'
   const isStudyPage = page === 'study'
   const isSessionsPage = page === 'sessions'
+  const isWatchPage = page === 'watch'
   const selectedSession = isSessionsPage
     ? sessions.find((session) => session.id === selectedSessionId) ?? null
     : null
@@ -2358,7 +2613,7 @@ function App() {
               {section.label && <p className="nav-section-label">{t(section.label === 'Settings' ? 'nav.sectionSettings' : section.label === 'Learning' ? 'nav.sectionLearning' : `nav.${section.label}` as MessageKey)}</p>}
               {section.items.map((item) => (
                 <button
-                  className={`nav-item ${item.label === 'Library' && page === 'library' && libraryFilter === 'all' || item.label === 'Favorites' && page === 'library' && libraryFilter === 'favorites' || item.label === 'Inbox' && isLearningPage || item.label === 'Study' && isStudyPage || item.label === 'Sessions' && isSessionsPage || item.label === 'Explorer' && isExplorerPage || item.label === 'Translator' && isTranslatorPage || item.label === 'Settings' && page === 'settings' || item.label === 'Import / Export' && page === 'import-export' ? 'active' : ''}`}
+                  className={`nav-item ${item.label === 'Library' && page === 'library' && libraryFilter === 'all' || item.label === 'Favorites' && page === 'library' && libraryFilter === 'favorites' || item.label === 'Inbox' && isLearningPage || item.label === 'Study' && isStudyPage || item.label === 'Sessions' && isSessionsPage || item.label === 'Explorer' && isExplorerPage || item.label === 'Watch' && isWatchPage || item.label === 'Translator' && isTranslatorPage || item.label === 'Settings' && page === 'settings' || item.label === 'Deleted words' && isDeletedWordsPage || item.label === 'Import / Export' && page === 'import-export' ? 'active' : ''}`}
                   key={item.label}
                   onMouseEnter={(event) => showNavPill(event.currentTarget)}
                   onFocus={(event) => showNavPill(event.currentTarget)}
@@ -2382,8 +2637,10 @@ function App() {
                       setContextPanelOpen(true)
                     }
                     if (item.label === 'Explorer') setPage('explorer')
+                    if (item.label === 'Watch') setPage('watch')
                     if (item.label === 'Translator') setPage('translator')
                     if (item.label === 'Settings') setPage('settings')
+                    if (item.label === 'Deleted words') setPage('deleted-words')
                     if (item.label === 'Import / Export') setPage('import-export')
                     closeMobileDrawer()
                   }}
@@ -2393,7 +2650,7 @@ function App() {
                       <img
                         src={navAssetIcons[item.label]}
                         alt=""
-                        className={`nav-asset-icon${item.label === 'Import / Export' ? ' nav-asset-icon--import-export' : ''}`}
+                        className={`nav-asset-icon${item.label === 'Import / Export' ? ' nav-asset-icon--import-export' : ''}${item.label === 'Watch' ? ' nav-asset-icon--watch' : ''}${item.label === 'Deleted words' ? ' nav-asset-icon--deleted' : ''}`}
                       />
                     ) : (
                       item.icon
@@ -2402,7 +2659,7 @@ function App() {
                   <span>{t(`nav.${item.label}` as MessageKey)}</span>
                   {'count' in item && (
                     <span className="nav-count">
-                      {item.count === 'library' ? activeWords.length : item.count === 'favorites' ? favoriteCount : item.count === 'learning' ? learningNavBadge : 0}
+                      {item.count === 'library' ? activeWords.length : item.count === 'favorites' ? favoriteCount : item.count === 'learning' ? learningNavBadge : item.count === 'deleted' ? archivedWords.length : 0}
                     </span>
                   )}
                 </button>
@@ -2449,9 +2706,9 @@ function App() {
           <SearchField
             value={search}
             onChange={setSearch}
-            placeholder={isSettingsPage ? t('search.settings') : isLearningPage ? t('search.inbox') : isExplorerPage ? t('search.explorer') : t('search.words')}
-            ariaLabel={isSettingsPage ? t('search.settings') : isLearningPage ? t('search.inbox') : isExplorerPage ? t('search.explorer') : t('search.words')}
-            disabled={isSettingsPage}
+            placeholder={isSettingsPage ? t('search.settings') : isLearningPage ? t('search.inbox') : isExplorerPage ? t('search.explorer') : isWatchPage ? t('search.watch') : isDeletedWordsPage ? t('search.deleted') : t('search.words')}
+            ariaLabel={isSettingsPage ? t('search.settings') : isLearningPage ? t('search.inbox') : isExplorerPage ? t('search.explorer') : isWatchPage ? t('search.watch') : isDeletedWordsPage ? t('search.deleted') : t('search.words')}
+            disabled={isSettingsPage || isWatchPage || isDeletedWordsPage}
             inputRef={searchInputRef}
             suggestions={searchSuggestions}
             onSelectSuggestion={selectWord}
@@ -2482,17 +2739,19 @@ function App() {
                     <button className={`filter-pill ${libraryFilter === 'favorites' ? 'selected' : ''}`} onClick={() => setLibraryFilter((current) => current === 'favorites' ? 'all' : 'favorites')}>{t('filter.favorites')}</button>
                     <button className={`filter-pill ${libraryFilter === 'archived' ? 'selected' : ''}`} onClick={() => setLibraryFilter((current) => current === 'archived' ? 'all' : 'archived')}>{t('filter.archived')}</button>
                     <button
-                      className={`filter-pill ${originFilter === 'extension' ? 'selected' : ''}`}
+                      className={`filter-pill filter-pill-extension ${originFilter === 'extension' ? 'selected' : ''}`}
                       onClick={() => handleOriginFilterClick('extension')}
                       disabled={extensionLoading}
                     >
+                      <img src={extensionIcon} alt="" className="filter-asset-icon filter-asset-icon--mono" />
                       {t('filter.fromExtension')}
                     </button>
                     <button
-                      className={`filter-pill ${originFilter === 'flow' ? 'selected' : ''}`}
+                      className={`filter-pill filter-pill-flow ${originFilter === 'flow' ? 'selected' : ''}`}
                       onClick={() => handleOriginFilterClick('flow')}
                       disabled={extensionLoading}
                     >
+                      <FilterFlowIcon />
                       {t('filter.fromFlow')}
                     </button>
                   </div>
@@ -2609,7 +2868,7 @@ function App() {
         )}
 
         <div className="workspace-content">
-          {!isSettingsPage && !isDetailPage && !isExplorerPage && !isLearningPage && !isStudyPage && !isSessionsPage && !isTranslatorPage ? (
+          {!isSettingsPage && !isDeletedWordsPage && !isDetailPage && !isExplorerPage && !isLearningPage && !isStudyPage && !isSessionsPage && !isWatchPage && !isTranslatorPage ? (
             <>
             <div className="page-heading">
             <div>
@@ -2640,7 +2899,7 @@ function App() {
                 {t('filter.fromExtension')}
               </button>
               <button className={`filter-pill filter-pill-flow ${originFilter === 'flow' ? 'selected' : ''}`} onClick={() => handleOriginFilterClick('flow')} disabled={extensionLoading}>
-                <img src={flowIcon} alt="" className="filter-asset-icon filter-asset-icon--flow" />
+                <FilterFlowIcon />
                 {t('filter.fromFlow')}
               </button>
               <FilterMenu
@@ -2697,8 +2956,7 @@ function App() {
             </div>
           </div>
 
-          {isAdvancedFiltersOpen && (
-            <div className="advanced-filters is-open">
+          <AnimatedReveal show={isAdvancedFiltersOpen} variant="bar" className="advanced-filters is-open">
               <FilterMenu
                 menuId="advanced-tag"
                 fieldLabel={t('filter.tag')}
@@ -2735,8 +2993,7 @@ function App() {
                 openMenuId={openFilterMenuId}
                 onOpenMenuIdChange={setOpenFilterMenuId}
               />
-            </div>
-          )}
+          </AnimatedReveal>
 
           {(search || libraryFilter === 'favorites' || libraryFilter === 'archived' || originFilter !== 'all' || sourceFilter !== 'All' || tagFilter !== 'All' || learningFilter !== 'All' || dateFilter !== 'all' || cefrFilter !== 'All') && (
             <div className="active-filters">
@@ -2764,8 +3021,7 @@ function App() {
           )}
           {extensionError && <p className="extension-error">{extensionError}</p>}
 
-          {selectedLibraryIds.length > 0 && (
-            <div className="library-bulk">
+          <AnimatedReveal show={selectedLibraryIds.length > 0} variant="bar" className="library-bulk">
               <span className="selection-count">{t('inbox.selected', { count: selectedLibraryIds.length })}</span>
               <div>
                 {libraryFilter !== 'archived' && (
@@ -2781,17 +3037,16 @@ function App() {
                   <button className="inbox-action queue" onClick={bulkRestoreLibrary}>{t('library.restore')}</button>
                 )}
               </div>
-            </div>
-          )}
+          </AnimatedReveal>
 
-          {isAddFormOpen && (
+          <AnimatedReveal show={isAddFormOpen} variant="bar">
             <form className="add-form" onSubmit={handleAddWord}>
               <label>{t('library.word')}<input name="word" placeholder={t('library.wordPlaceholder')} autoFocus required /></label>
               <label>{t('library.source')}<input name="source" placeholder={t('library.sourcePlaceholder')} /></label>
               <button className="add-button" type="submit" disabled={isAddingWord}>{isAddingWord ? t('library.translating') : t('library.saveWord')}</button>
               {addWordError && <p className="add-form-error">{addWordError}</p>}
             </form>
-          )}
+          </AnimatedReveal>
 
           {visibleWords.length > 0 ? (
             <div ref={wordListRef} className={`word-list ${viewMode === 'grid' ? 'grid-view' : ''}`} data-catalog-version={catalogVersion}>
@@ -3007,6 +3262,44 @@ function App() {
               onDeleteAllSessions={deleteAllSessions}
               onStart={openStudyHub}
             />
+          ) : isWatchPage ? (
+            <WatchSessionsPage
+              words={activeWords}
+              dismissedSessionIds={dismissedWatchSessionSet}
+              locale={localeTag(settings.siteLanguage)}
+              selectedSessionId={selectedWatchSessionId}
+              extensionLoading={extensionLoading}
+              extensionError={extensionError}
+              ttsSettings={settings}
+              meaningOf={(word) => displayedMeaning(word, settings.targetLanguage)}
+              onSelectSession={setSelectedWatchSessionId}
+              onSelectWord={(wordId) => {
+                selectWord(wordId)
+                setPage('library')
+              }}
+              onStudyWords={startWatchStudy}
+              onRemoveSessions={removeWatchSessions}
+              onArchiveSessions={archiveWatchSessions}
+              onArchiveWords={archiveWatchWords}
+              onToggleFavorite={(wordId) => {
+                const current = words.find((entry) => entry.id === wordId)
+                if (!current) return
+                updateWord(wordId, { favorite: !current.favorite })
+              }}
+              onRefresh={() => { void syncExtensionWords({ keepFilter: true }) }}
+              t={t}
+              formatDate={formatDate}
+            />
+          ) : isDeletedWordsPage ? (
+            <DeletedWordsPage
+              words={words}
+              locale={localeTag(settings.siteLanguage)}
+              meaningOf={(word) => displayedMeaning(word, settings.targetLanguage)}
+              onRestore={(ids) => restoreDeletedWords(ids)}
+              onPermanentDelete={permanentlyDeleteWords}
+              t={t}
+              formatDate={formatDate}
+            />
           ) : isTranslatorPage ? (
             <TranslatorPage
               input={translatorInput}
@@ -3052,6 +3345,7 @@ function App() {
               onChange={updateSettings}
               onReset={handleResetSettings}
               onOpenImportExport={() => setPage('import-export')}
+              onOpenDeletedWords={() => setPage('deleted-words')}
               onSyncExtension={() => syncExtensionWords()}
               extensionWordCount={extensionWordCount}
               words={words}
@@ -3436,6 +3730,7 @@ type SettingsPageProps = {
   onChange: (update: Partial<UserSettings>) => void
   onReset: () => void
   onOpenImportExport: () => void
+  onOpenDeletedWords: () => void
   onSyncExtension: () => Promise<void>
   isSignedIn: boolean
   syncStatus: SyncStatus
@@ -3452,6 +3747,7 @@ function SettingsPage({
   onChange,
   onReset,
   onOpenImportExport,
+  onOpenDeletedWords,
   onSyncExtension,
   isSignedIn,
   syncStatus,
@@ -3767,6 +4063,9 @@ function SettingsPage({
               </div>
               <SettingRow label={t('settings.importExport')} description={t('settings.importExportHint')}>
                 <button className="secondary-button" onClick={onOpenImportExport}>{t('settings.openArea')}</button>
+              </SettingRow>
+              <SettingRow label={t('settings.deletedWords')} description={t('settings.deletedWordsHint')}>
+                <button className="secondary-button" onClick={onOpenDeletedWords}>{t('settings.openDeleted')}</button>
               </SettingRow>
               <SettingRow label={t('settings.syncTitle')} description={t('settings.syncBody')}>
                 {isSignedIn ? (
@@ -4789,7 +5088,7 @@ function WordDetailPage({ word, settings, onBack, onUpdate }: WordDetailPageProp
             <FavoriteIcon favorite={word.favorite} /> {word.favorite ? t('detail.favorited') : t('detail.favorite')}
           </button>
           <button className="secondary-button" onClick={() => onUpdate({ inboxStatus: 'queued' })}>☷ {word.inboxStatus === 'queued' ? t('detail.inQueue') : t('detail.addQueue')}</button>
-          <button className="danger-button" onClick={() => { onUpdate({ archived: true }); onBack() }}>{t('detail.archive')}</button>
+          <button className="danger-button" onClick={() => { onUpdate({ archived: true, deletedFrom: 'detail' }); onBack() }}>{t('detail.archive')}</button>
         </div>
       </div>
       <div className="detail-page-grid">
@@ -6388,11 +6687,11 @@ function SessionsPage({
             />
             {t('sessions.selected', { count: selectedSessionIds.length })}
           </label>
-          {selectedSessionIds.length > 0 && (
+          <AnimatedReveal show={selectedSessionIds.length > 0} variant="bar" className="sessions-action-reveal">
             <button type="button" className="sessions-action delete" onClick={handleDeleteSelected}>
               {t('sessions.deleteSelected')}
             </button>
-          )}
+          </AnimatedReveal>
         </div>
       )}
 
@@ -6706,18 +7005,6 @@ type MoveControlsProps = {
   onMoveDown: () => void
 }
 
-function FavoriteIcon({ favorite }: { favorite: boolean }) {
-  return (
-    <img
-      src={favorite ? starFilledIcon : starOutlineIcon}
-      alt=""
-      width={14}
-      height={14}
-      className="favorite-icon"
-    />
-  )
-}
-
 function CefrBadge({ level }: { level?: string | null }) {
   if (!level) return null
   const advanced = level === 'C1' || level === 'C2'
@@ -6725,36 +7012,6 @@ function CefrBadge({ level }: { level?: string | null }) {
     <span className={`cefr-tag${advanced ? ' advanced' : ''}`} title={`CEFR ${level}`}>
       {level}
     </span>
-  )
-}
-
-type StarButtonProps = {
-  favorite: boolean
-  onToggle: () => void
-  className?: string
-  stopPropagation?: boolean
-  ariaLabel: string
-}
-
-function StarButton({ favorite, onToggle, className = '', stopPropagation = false, ariaLabel }: StarButtonProps) {
-  const [isAnimating, setIsAnimating] = useState(false)
-
-  function handleClick(event: MouseEvent<HTMLButtonElement>) {
-    if (stopPropagation) event.stopPropagation()
-    setIsAnimating(true)
-    onToggle()
-    window.setTimeout(() => setIsAnimating(false), 300)
-  }
-
-  return (
-    <button
-      type="button"
-      className={`star-button ${favorite ? 'favorite' : ''} ${isAnimating ? 'is-animating' : ''} ${className}`.trim()}
-      onClick={handleClick}
-      aria-label={ariaLabel}
-    >
-      <FavoriteIcon favorite={favorite} />
-    </button>
   )
 }
 

@@ -8,6 +8,9 @@ import type { WordListenerBackupV2 } from '../../backup'
 
 export type AppDataSnapshot = WordListenerBackupV2 & {
   learningGoals?: LearningGoalsState
+  dismissedWatchSessions?: string[]
+  deletedWordIds?: string[]
+  deletedWordKeys?: string[]
 }
 
 export type AppStateParts = {
@@ -19,6 +22,9 @@ export type AppStateParts = {
   sessions: StudySession[]
   presets: StudyPreset[]
   learningGoals: LearningGoalsState
+  dismissedWatchSessions: string[]
+  deletedWordIds: string[]
+  deletedWordKeys: string[]
 }
 
 export type SyncMeta = {

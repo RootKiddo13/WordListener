@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { useAnimatedReveal } from '../lib/use-animated-reveal'
 
 type ConfirmDialogProps = {
   open: boolean
@@ -21,8 +22,10 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const { mounted, exiting } = useAnimatedReveal(open, 'backdrop')
+
   useEffect(() => {
-    if (!open) return undefined
+    if (!mounted || exiting) return undefined
 
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') onCancel()
@@ -30,14 +33,20 @@ export function ConfirmDialog({
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, onCancel])
+  }, [mounted, exiting, onCancel])
 
-  if (!open) return null
+  if (!mounted) return null
+
+  const exitClass = exiting ? ' is-exiting' : ''
 
   return (
-    <div className="modal-backdrop" role="presentation" onClick={onCancel}>
+    <div
+      className={`modal-backdrop reveal-surface reveal-surface--backdrop${exitClass}`}
+      role="presentation"
+      onClick={onCancel}
+    >
       <div
-        className={`confirm-dialog${tone === 'danger' ? ' confirm-dialog--danger' : ''}`}
+        className={`confirm-dialog reveal-surface reveal-surface--dialog${tone === 'danger' ? ' confirm-dialog--danger' : ''}${exitClass}`}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"

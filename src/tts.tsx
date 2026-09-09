@@ -111,10 +111,10 @@ export function stopTts() {
 
 /** Extension parity: Google TTS via proxy, speechSynthesis only as fallback. */
 export async function playTts(text: string, settings: UserSettings, options: PlayTtsOptions = {}) {
-  const chunks = splitTtsText(text)
-  if (!chunks.length) return
+    const chunks = splitTtsText(text)
+    if (!chunks.length) return
 
-  stopTts()
+    stopTts()
   const runId = ttsRunId
   const language = options.language ?? 'English'
 

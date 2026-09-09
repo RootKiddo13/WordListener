@@ -116,6 +116,22 @@ describe('mergeWordRecords', () => {
     expect(merged.note).toContain('imported')
     expect(merged.favorite).toBe(true)
   })
+
+  it('keeps archive metadata when either side is archived', () => {
+    const existing = baseWord({ archived: true, deletedFrom: 'library', deletedAt: '2026-09-01T00:00:00.000Z' })
+    const incoming = baseWord({ archived: false })
+    const merged = mergeWordRecords(existing, incoming, false)
+    expect(merged.archived).toBe(true)
+    expect(merged.deletedFrom).toBe('library')
+
+    const fromRemote = mergeWordRecords(baseWord(), baseWord({ archived: true, deletedFrom: 'watch-word' }), false)
+    expect(fromRemote.archived).toBe(true)
+    expect(fromRemote.deletedFrom).toBe('watch-word')
+
+    const restored = mergeWordRecords(existing, incoming, true)
+    expect(restored.archived).toBe(false)
+    expect(restored.deletedAt).toBeUndefined()
+  })
 })
 
 describe('import preview and apply', () => {

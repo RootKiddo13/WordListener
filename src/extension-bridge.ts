@@ -2,8 +2,11 @@ const REQUEST_SOURCE = 'wordlistener-web'
 const RESPONSE_SOURCE = 'wordlistener-extension'
 const REQUEST_TYPE = 'GET_EXTENSION_WORDS'
 const RESPONSE_TYPE = 'EXTENSION_WORDS_RESPONSE'
+const DELETE_TYPE = 'DELETE_EXTENSION_WORDS'
+const DELETE_RESPONSE_TYPE = 'DELETE_EXTENSION_WORDS_RESPONSE'
 const TRANSLATE_TYPE = 'TRANSLATE_TEXT'
 const TRANSLATE_RESPONSE_TYPE = 'TRANSLATE_TEXT_RESPONSE'
+const FLOW_WORD_SAVED_TYPE = 'FLOW_WORD_SAVED'
 const REPOST_INTERVAL_MS = 700
 
 export type ExtensionBridgeErrorCode = 'timeout' | 'reloaded' | 'storage'
@@ -57,6 +60,66 @@ export function requestExtensionWords(timeoutMs = 5000): Promise<unknown[]> {
         return
       }
       resolve(Array.isArray(payload.words) ? payload.words : [])
+    }
+
+    window.addEventListener('message', handleMessage)
+    post()
+  })
+}
+
+/** Listen for Flow saves pushed by the extension while this site is open. */
+export function subscribeToFlowWordSaved(onWord: (word: unknown) => void): () => void {
+  const handleMessage = (event: MessageEvent) => {
+    const payload = event.data
+    if (event.source !== window || payload?.source !== RESPONSE_SOURCE || payload?.type !== FLOW_WORD_SAVED_TYPE) return
+    onWord(payload.word)
+  }
+
+  window.addEventListener('message', handleMessage)
+  return () => window.removeEventListener('message', handleMessage)
+}
+
+/** Ask the installed extension to remove saved words. Resolves false if unavailable. */
+export function requestExtensionDelete(words: string[], timeoutMs = 4000): Promise<boolean> {
+  const keys = [...new Set(words.map((word) => word.trim()).filter(Boolean))]
+  if (!keys.length) return Promise.resolve(true)
+
+  return new Promise((resolve) => {
+    const requestId = crypto.randomUUID()
+
+    const post = () => {
+      window.postMessage({
+        source: REQUEST_SOURCE,
+        type: DELETE_TYPE,
+        requestId,
+        words: keys,
+      }, window.location.origin)
+    }
+
+    const cleanup = () => {
+      window.clearTimeout(timeout)
+      window.clearInterval(repostTimer)
+      window.removeEventListener('message', handleMessage)
+    }
+
+    const timeout = window.setTimeout(() => {
+      cleanup()
+      resolve(false)
+    }, timeoutMs)
+
+    const repostTimer = window.setInterval(post, REPOST_INTERVAL_MS)
+
+    function handleMessage(event: MessageEvent) {
+      const payload = event.data
+      if (
+        event.source !== window
+        || payload?.source !== RESPONSE_SOURCE
+        || payload?.type !== DELETE_RESPONSE_TYPE
+        || payload?.requestId !== requestId
+      ) return
+
+      cleanup()
+      resolve(payload.ok === true)
     }
 
     window.addEventListener('message', handleMessage)

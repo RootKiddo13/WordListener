@@ -1,4 +1,5 @@
 import { useEffect, useRef, type CSSProperties } from 'react'
+import { AnimatedReveal } from './AnimatedReveal'
 
 export type FilterMenuOption = {
   value: string
@@ -79,12 +80,7 @@ export function FilterMenu({
         <span className="filter-menu-label">{triggerLabel}</span>
         <span className="filter-menu-chevron" aria-hidden="true">⌄</span>
       </button>
-      {isOpen && (
-        <div
-          className={`filter-menu-panel is-open${isSettings ? ' settings-menu-panel' : ''}`}
-          role="listbox"
-          aria-label={ariaLabel}
-        >
+      <AnimatedReveal show={isOpen} variant="popoverDown" className={`filter-menu-panel is-open${isSettings ? ' settings-menu-panel' : ''}`} role="listbox" aria-label={ariaLabel}>
           {options.map((option, index) => (
             <button
               key={option.value}
@@ -101,8 +97,7 @@ export function FilterMenu({
               {option.label}
             </button>
           ))}
-        </div>
-      )}
+      </AnimatedReveal>
     </div>
   )
 

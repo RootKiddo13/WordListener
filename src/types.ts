@@ -3,6 +3,7 @@ export type WordOrigin = 'web' | 'extension'
 
 /** Where a word was captured from, for display in the Library. */
 export type CaptureSource = 'web' | 'extension' | 'flow'
+export type DeletedFrom = 'library' | 'library-bulk' | 'detail' | 'watch-word' | 'watch-session'
 
 /** Structured YouTube context attached to words captured via WordListener Flow. */
 export type VideoSource = {
@@ -34,6 +35,8 @@ export type WordRecord = {
   synonyms: string[]
   note: string
   archived: boolean
+  deletedAt?: string
+  deletedFrom?: DeletedFrom
   favorite: boolean
   inboxStatus?: InboxStatus
   tags?: string[]

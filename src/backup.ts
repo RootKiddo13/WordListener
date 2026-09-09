@@ -3,6 +3,7 @@ import type { StudyPreset } from './presets'
 import type { UserSettings } from './settings'
 import type { StudySession } from './sessions'
 import type { InboxStatus, WordOrigin, WordRecord } from './types'
+import { clearSoftDelete, isDeletedFrom, mergeDeletedState } from './lib/deleted-words'
 
 export type ExportScope = 'all' | 'active' | 'archived' | 'filtered' | 'selected'
 export type ExportFormat = 'full' | 'words' | 'csv' | 'pdf'
@@ -253,7 +254,7 @@ export function previewBackupImport(
     }
 
     const nextRecord = options.restoreArchived && record.archived
-      ? { ...record, archived: false }
+      ? clearSoftDelete(record)
       : record
 
     previewWords.push(nextRecord)
@@ -309,8 +310,8 @@ export function applyBackupImport(
       if (existing.archived && options.restoreArchived) {
         const index = words.findIndex((word) => word.id === existing.id)
         words[index] = options.mergeExisting
-          ? mergeWordRecords({ ...existing, archived: false }, item.record, true)
-          : { ...existing, archived: false }
+          ? mergeWordRecords(clearSoftDelete(existing), item.record, true)
+          : clearSoftDelete(existing)
         restoredIds.push(existing.id)
         continue
       }
@@ -326,7 +327,7 @@ export function applyBackupImport(
     if (item.status === 'archived' && !options.restoreArchived) continue
 
     const record = options.restoreArchived && item.record.archived
-      ? { ...item.record, archived: false }
+      ? clearSoftDelete(item.record)
       : item.record
     words.push(record)
     addedIds.push(record.id)
@@ -404,7 +405,8 @@ export function importPreviewItems(
 }
 
 export function mergeWordRecords(existing: WordRecord, incoming: WordRecord, restoreArchived: boolean): WordRecord {
-  return {
+  const deletedState = mergeDeletedState(existing, incoming, restoreArchived)
+  const next: WordRecord = {
     ...existing,
     pronunciation: pickRicherText(existing.pronunciation, incoming.pronunciation),
     partOfSpeech: pickRicherText(existing.partOfSpeech, incoming.partOfSpeech, 'word'),
@@ -425,9 +427,17 @@ export function mergeWordRecords(existing: WordRecord, incoming: WordRecord, res
     inboxStatus: pickInboxStatus(existing.inboxStatus, incoming.inboxStatus),
     tags: mergeUniqueStrings(existing.tags ?? [], incoming.tags ?? []),
     origin: existing.origin === 'extension' || incoming.origin === 'extension' ? 'extension' : (incoming.origin ?? existing.origin),
-    archived: restoreArchived ? false : existing.archived,
+    archived: deletedState.archived,
     intelligenceFetched: existing.intelligenceFetched || incoming.intelligenceFetched,
   }
+  if (deletedState.archived) {
+    if (deletedState.deletedAt) next.deletedAt = deletedState.deletedAt
+    if (deletedState.deletedFrom) next.deletedFrom = deletedState.deletedFrom
+  } else {
+    delete next.deletedAt
+    delete next.deletedFrom
+  }
+  return next
 }
 
 export function exportLibraryJson(words: WordRecord[]) {
@@ -435,7 +445,7 @@ export function exportLibraryJson(words: WordRecord[]) {
 }
 
 export function exportLibraryCsv(words: WordRecord[]) {
-  const headers = ['id', 'word', 'pronunciation', 'partOfSpeech', 'cefr', 'source', 'addedAt', 'meaning', 'translation', 'otherMeanings', 'examples', 'synonyms', 'note', 'archived', 'favorite', 'inboxStatus', 'tags', 'origin']
+  const headers = ['id', 'word', 'pronunciation', 'partOfSpeech', 'cefr', 'source', 'addedAt', 'meaning', 'translation', 'otherMeanings', 'examples', 'synonyms', 'note', 'archived', 'deletedAt', 'deletedFrom', 'favorite', 'inboxStatus', 'tags', 'origin']
   const rows = words.map((word) => [
     word.id,
     word.word,
@@ -451,6 +461,8 @@ export function exportLibraryCsv(words: WordRecord[]) {
     JSON.stringify(word.synonyms),
     word.note,
     String(word.archived),
+    word.deletedAt ?? '',
+    word.deletedFrom ?? '',
     String(word.favorite),
     word.inboxStatus ?? 'dismissed',
     JSON.stringify(word.tags ?? []),
@@ -557,6 +569,8 @@ function normalizeImportedWord(value: unknown, index: number): WordRecord | null
     otherMeanings: candidate.otherMeanings ?? [],
     otherMeaningTranslations: isOtherMeaningTranslations(candidate.otherMeaningTranslations) ? candidate.otherMeaningTranslations : {},
     archived: candidate.archived ?? false,
+    deletedAt: typeof candidate.deletedAt === 'string' && candidate.deletedAt ? candidate.deletedAt : undefined,
+    deletedFrom: isDeletedFrom(candidate.deletedFrom) ? candidate.deletedFrom : undefined,
     favorite: candidate.favorite ?? false,
     inboxStatus: candidate.inboxStatus ?? 'dismissed',
     tags: candidate.tags ?? [],

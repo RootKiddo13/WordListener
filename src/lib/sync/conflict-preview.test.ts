@@ -47,7 +47,10 @@ const localState: AppStateParts = {
   }],
   presets: [],
   learningGoals: defaultLearningGoals(),
-}
+    dismissedWatchSessions: [],
+    deletedWordIds: [],
+    deletedWordKeys: [],
+  }
 
 const remoteSnapshot: AppDataSnapshot = {
   version: 2,

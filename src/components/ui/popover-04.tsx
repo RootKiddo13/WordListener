@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Volume2Icon, VolumeXIcon } from 'lucide-react'
 import { Button } from '../base-ui/button'
+import { AnimatedReveal } from '../AnimatedReveal'
 import { cn } from '../../lib/utils'
 
 type Popover4Props = {
@@ -48,8 +49,7 @@ const Popover4 = ({ value, onValueChange }: Popover4Props) => {
       >
         <Volume2Icon aria-hidden="true" />
       </Button>
-      {open && (
-        <div className="volume-popover-content" role="dialog" aria-label="Audio output">
+      <AnimatedReveal show={open} variant="popoverDown" className="volume-popover-content" role="dialog" aria-label="Audio output">
           <div className="volume-popover-heading">
             <div>
               <strong>Audio Output</strong>
@@ -73,8 +73,7 @@ const Popover4 = ({ value, onValueChange }: Popover4Props) => {
             <button onClick={() => updateVolume(0)}>Mute</button>
             <button onClick={() => updateVolume(100)}>Maximum</button>
           </div>
-        </div>
-      )}
+      </AnimatedReveal>
     </div>
   )
 }

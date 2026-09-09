@@ -352,7 +352,7 @@ export function mergeExtensionWords(existingWords: WordRecord[], rawWords: unkno
     if (existingIndex >= 0) {
       const existingWord = words[existingIndex]
       const nextSource = existingWord.source || extensionWord.source
-      const nextVideoSource = existingWord.videoSource || extensionWord.videoSource
+      const nextVideoSource = pickLatestVideoSource(existingWord.videoSource, extensionWord.videoSource)
       // Backfill content that earlier imports left as placeholders: a re-sync
       // should repair meaning/examples once the extension has real data.
       const incomingMeaning = isPlaceholderMeaning(extensionWord.meaning) ? '' : extensionWord.meaning
@@ -511,6 +511,16 @@ function normalizeVideoSource(value: unknown): VideoSource | undefined {
   }
 }
 
+function pickLatestVideoSource(
+  existing: WordRecord['videoSource'],
+  incoming: WordRecord['videoSource'],
+) {
+  const incomingId = incoming?.videoId?.trim()
+  const existingId = existing?.videoId?.trim()
+  if (incomingId && incomingId !== existingId) return incoming
+  return existing || incoming
+}
+
 /** Determines which surface a word was captured from, for the Library badge. */
 export function captureSourceOf(word: Pick<WordRecord, 'origin' | 'videoSource'>): CaptureSource {
   if (word.videoSource && typeof word.videoSource.platform === 'string' && word.videoSource.platform) {
@@ -554,10 +564,10 @@ function normalizeExtensionWord(value: unknown): WordRecord | null {
   const translation = isMeaningFallback(rawTranslation) ? '' : rawTranslation
   const videoSource = normalizeVideoSource(row.videoSource)
   const createdAt = typeof row.created_at === 'number'
-    ? localDateStamp(new Date(row.created_at))
+    ? new Date(row.created_at).toISOString()
     : typeof row.created_at === 'string' && row.created_at
-      ? localDateStamp(parseAddedAt(row.created_at))
-      : localDateStamp()
+      ? parseAddedAt(row.created_at).toISOString()
+      : new Date().toISOString()
 
   return normalizeWordIntelligence({
     id: `extension-${slugify(word)}`,

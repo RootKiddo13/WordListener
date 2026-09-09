@@ -7,6 +7,7 @@ import type { InboxStatus, WordRecord } from '../types'
 import { displayedMeaning } from '../meaning'
 import { resolveCefrLevel } from '../word-catalog'
 import { ConfirmDialog } from './ConfirmDialog'
+import { AnimatedReveal } from './AnimatedReveal'
 import { TtsButton } from '../tts'
 import { useI18n, useLocale, type MessageKey } from '../i18n'
 import { parseAddedAt } from '../library'
@@ -245,15 +246,13 @@ export function LearningHubPage({
               <input type="checkbox" checked={allTriageSelected} onChange={onToggleAllInbox} disabled={!triageWords.length} />
               {t('inbox.selected', { count: selectedInboxIds.length })}
             </label>
-            {selectedInboxIds.length > 0 && (
-              <div>
+            <AnimatedReveal show={selectedInboxIds.length > 0} variant="bar" className="inbox-actions__bulk">
                 <button type="button" className="inbox-action queue" onClick={() => onBulkTriageAction('queued')}>☷ {t('inbox.addQueue')}</button>
                 {activeTab === 'new' && (
                   <button type="button" className="inbox-action later" onClick={() => onBulkTriageAction('later')}>◷ {t('inbox.later')}</button>
                 )}
                 <button type="button" className="inbox-action dismiss" onClick={() => onBulkTriageAction('dismissed')}>⊘ {t('inbox.dismiss')}</button>
-              </div>
-            )}
+            </AnimatedReveal>
           </div>
           <div className="inbox-list">
             {triageWords.length > 0 ? triageWords.map((word) => (
@@ -365,11 +364,11 @@ export function LearningHubPage({
                 {t('mistakes.selected', { count: selectedWeaknessKeys.length })}
               </label>
               <div className="learning-hub-weak-actions">
-                {selectedWeaknessKeys.length > 0 && (
+                <AnimatedReveal show={selectedWeaknessKeys.length > 0} variant="bar" className="sessions-action-reveal">
                   <button type="button" className="weaknesses-action delete" onClick={() => setPendingDelete('selected')}>
                     {t('mistakes.deleteSelected')}
                   </button>
-                )}
+                </AnimatedReveal>
                 <button type="button" className="text-link delete-link" onClick={() => setPendingDelete('all')}>{t('mistakes.deleteAll')}</button>
                 <button type="button" className="add-button" onClick={() => onStartStudy('Flashcards', 'mistakes')} disabled={!weaknessRows.length}>{t('mistakes.review')}</button>
               </div>

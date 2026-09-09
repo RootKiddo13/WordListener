@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { useI18n } from '../i18n'
+import { AnimatedReveal } from './AnimatedReveal'
 
 type AccountMenuProps = {
   onOpenAuth: () => void
@@ -114,8 +115,7 @@ export function AccountMenu({
           <span className="profile-chevron" aria-hidden="true">{open ? '▴' : '▾'}</span>
         </button>
 
-        {open && (
-          <div className="profile-dropdown" role="menu">
+        <AnimatedReveal show={open} variant="popoverUp" className="profile-dropdown" role="menu">
             <div className="profile-dropdown-header">
               <strong>{displayName}</strong>
               <span>{t('auth.guestMode')}</span>
@@ -128,8 +128,7 @@ export function AccountMenu({
             >
               {t('auth.signIn')}
             </button>
-          </div>
-        )}
+        </AnimatedReveal>
       </div>
     )
   }
@@ -151,8 +150,7 @@ export function AccountMenu({
         <span className="profile-chevron" aria-hidden="true">{open ? '▴' : '▾'}</span>
       </button>
 
-      {open && (
-        <div className="profile-dropdown" role="menu">
+      <AnimatedReveal show={open} variant="popoverUp" className="profile-dropdown" role="menu">
           <div className="profile-dropdown-header">
             <strong>{displayName}</strong>
             {user.email && <span className="profile-dropdown-email">{user.email}</span>}
@@ -191,8 +189,7 @@ export function AccountMenu({
           >
             {t('auth.signOut')}
           </button>
-        </div>
-      )}
+      </AnimatedReveal>
     </div>
   )
 }

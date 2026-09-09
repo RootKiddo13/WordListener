@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { captureSourceOf, hydrateSeedTranslations } from './library'
+import { captureSourceOf, hydrateSeedTranslations, mergeExtensionWords } from './library'
 import type { WordRecord } from './types'
 
 function storedSeed(overrides: Partial<WordRecord> = {}): WordRecord {
@@ -47,5 +47,32 @@ describe('captureSourceOf', () => {
     expect(captureSourceOf({ origin: 'extension', videoSource: { platform: 'youtube' } })).toBe('flow')
     expect(captureSourceOf({ origin: 'extension' })).toBe('extension')
     expect(captureSourceOf({ origin: 'web' })).toBe('web')
+  })
+})
+
+describe('mergeExtensionWords', () => {
+  it('moves a recaptured word onto the latest Flow video', () => {
+    const existing = storedSeed({
+      origin: 'extension',
+      videoSource: {
+        platform: 'youtube',
+        videoId: 'old-video',
+        title: 'Old talk',
+      },
+    })
+    const { words, updatedIds } = mergeExtensionWords(existing ? [existing] : [], [{
+      word: 'affect',
+      translation: 'etkilemek',
+      videoSource: {
+        platform: 'youtube',
+        videoId: 'new-video',
+        title: 'New talk',
+      },
+      created_at: Date.now(),
+    }])
+
+    expect(updatedIds).toHaveLength(1)
+    expect(words[0].videoSource?.videoId).toBe('new-video')
+    expect(words[0].videoSource?.title).toBe('New talk')
   })
 })

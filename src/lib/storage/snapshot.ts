@@ -5,6 +5,20 @@ import { loadLibrary, loadManualOrder, saveLibrary, saveManualOrder } from '../.
 import { loadPresets, savePresets } from '../../presets'
 import { defaultSettings, loadSettings, saveSettings } from '../../settings'
 import { loadSessions, saveSessions } from '../../sessions'
+import {
+  loadDismissedWatchSessions,
+  mergeDismissedWatchSessions,
+  normalizeDismissedWatchSessions,
+  saveDismissedWatchSessions,
+  watchSessionIdsAddedBetween,
+} from '../watch-dismissed'
+import {
+  loadDeletedWordTombstones,
+  mergeTombstones,
+  applyTombstonesToWords,
+  saveDeletedWordTombstones,
+  normalizeTombstoneList,
+} from '../deleted-words'
 import type { AppDataSnapshot, AppStateParts } from './types'
 
 export function buildSnapshotFromParts(parts: AppStateParts): AppDataSnapshot {
@@ -20,11 +34,15 @@ export function buildSnapshotFromParts(parts: AppStateParts): AppDataSnapshot {
     sessions: parts.sessions,
     presets: parts.presets,
     learningGoals: parts.learningGoals,
+    dismissedWatchSessions: normalizeDismissedWatchSessions(parts.dismissedWatchSessions),
+    deletedWordIds: normalizeTombstoneList(parts.deletedWordIds),
+    deletedWordKeys: normalizeTombstoneList(parts.deletedWordKeys),
   }
 }
 
 export function loadLocalSnapshot(): AppDataSnapshot {
   const settings = loadSettings()
+  const tombstones = loadDeletedWordTombstones()
   return buildSnapshotFromParts({
     words: loadLibrary(),
     manualOrder: loadManualOrder(),
@@ -34,6 +52,9 @@ export function loadLocalSnapshot(): AppDataSnapshot {
     sessions: loadSessions(),
     presets: loadPresets(),
     learningGoals: loadLearningGoals(settings.dailyGoalWords),
+    dismissedWatchSessions: loadDismissedWatchSessions(),
+    deletedWordIds: tombstones.ids,
+    deletedWordKeys: tombstones.keys,
   })
 }
 
@@ -47,6 +68,16 @@ export function persistSnapshot(snapshot: AppDataSnapshot) {
   if (snapshot.presets) savePresets(snapshot.presets)
   if (snapshot.learningGoals) {
     saveLearningGoals(snapshot.learningGoals)
+  }
+  if (snapshot.dismissedWatchSessions !== undefined) {
+    saveDismissedWatchSessions(normalizeDismissedWatchSessions(snapshot.dismissedWatchSessions))
+  }
+  if (snapshot.deletedWordIds !== undefined || snapshot.deletedWordKeys !== undefined) {
+    const current = loadDeletedWordTombstones()
+    saveDeletedWordTombstones({
+      ids: snapshot.deletedWordIds !== undefined ? normalizeTombstoneList(snapshot.deletedWordIds) : current.ids,
+      keys: snapshot.deletedWordKeys !== undefined ? normalizeTombstoneList(snapshot.deletedWordKeys) : current.keys,
+    })
   }
 }
 
@@ -66,7 +97,7 @@ export function snapshotToParsedBackup(snapshot: AppDataSnapshot): ParsedBackup 
 export function mergeSnapshots(local: AppStateParts, remote: AppDataSnapshot): AppStateParts {
   const preview = previewBackupImport(snapshotToParsedBackup(remote), local.words, {
     mergeExisting: true,
-    restoreArchived: true,
+    restoreArchived: false,
   })
 
   const result = applyBackupImport(preview, {
@@ -78,28 +109,46 @@ export function mergeSnapshots(local: AppStateParts, remote: AppDataSnapshot): A
     sessions: local.sessions,
     presets: local.presets,
   }, {
-    restoreArchived: true,
+    restoreArchived: false,
     mergeExisting: true,
     importLearningData: true,
     importSessionsPresets: true,
     replaceSettings: false,
   })
 
+  const tombstones = mergeTombstones(
+    { ids: local.deletedWordIds, keys: local.deletedWordKeys },
+    { ids: remote.deletedWordIds, keys: remote.deletedWordKeys },
+  )
+  const words = applyTombstonesToWords(result.words, tombstones)
+
   return {
-    words: result.words,
-    manualOrder: result.manualOrder,
+    words,
+    manualOrder: result.manualOrder.filter((id) => words.some((word) => word.id === id)),
     settings: result.settings ?? local.settings,
     adaptiveScores: result.adaptiveScores ?? local.adaptiveScores,
     reviewsPaused: result.reviewsPaused ?? local.reviewsPaused,
     sessions: result.sessions ?? local.sessions,
     presets: result.presets ?? local.presets,
     learningGoals: remote.learningGoals ?? local.learningGoals,
+    dismissedWatchSessions: mergeDismissedWatchSessions(
+      local.dismissedWatchSessions,
+      remote.dismissedWatchSessions,
+      watchSessionIdsAddedBetween(local.words, remote.words ?? []),
+    ),
+    deletedWordIds: tombstones.ids,
+    deletedWordKeys: tombstones.keys,
   }
 }
 
 export function applyRemoteSnapshot(remote: AppDataSnapshot, current: AppStateParts): AppStateParts {
+  const remoteTombstones = remote.deletedWordIds !== undefined || remote.deletedWordKeys !== undefined
+    ? { ids: normalizeTombstoneList(remote.deletedWordIds), keys: normalizeTombstoneList(remote.deletedWordKeys) }
+    : { ids: current.deletedWordIds, keys: current.deletedWordKeys }
+  const words = applyTombstonesToWords(remote.words, remoteTombstones)
+
   return {
-    words: remote.words,
+    words,
     manualOrder: remote.manualOrder,
     settings: remote.settings ?? defaultSettings,
     adaptiveScores: remote.adaptiveScores ?? {},
@@ -107,6 +156,11 @@ export function applyRemoteSnapshot(remote: AppDataSnapshot, current: AppStatePa
     sessions: remote.sessions ?? [],
     presets: remote.presets ?? [],
     learningGoals: remote.learningGoals ?? current.learningGoals,
+    dismissedWatchSessions: remote.dismissedWatchSessions !== undefined
+      ? normalizeDismissedWatchSessions(remote.dismissedWatchSessions)
+      : current.dismissedWatchSessions,
+    deletedWordIds: remoteTombstones.ids,
+    deletedWordKeys: remoteTombstones.keys,
   }
 }
 
