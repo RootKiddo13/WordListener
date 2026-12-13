@@ -13,7 +13,25 @@
                 window.__wordListenerContentScriptLoaded = true;
                 console.log('WordListener: Content script loaded successfully');
 
+                // Web app bridge: only the WordListener web app may read, delete or
+                // translate through the extension. This script runs on every page,
+                // so any other origin is ignored. Add the production origin here
+                // when the web app is deployed.
+                const WEB_APP_ORIGINS = [
+                    'http://localhost:5173',
+                    'http://127.0.0.1:5173'
+                ];
+                const isWebAppPage = WEB_APP_ORIGINS.includes(window.location.origin);
+                const isWebAppRequest = (event, type) => (
+                    isWebAppPage
+                    && event.source === window
+                    && event.origin === window.location.origin
+                    && event.data?.source === 'wordlistener-web'
+                    && event.data?.type === type
+                );
+
                 chrome.runtime.onMessage.addListener((message) => {
+                    if (!isWebAppPage) return;
                     if (message?.action !== 'flowWordSaved' || !message.word) return;
                     window.postMessage({
                         source: 'wordlistener-extension',
@@ -24,11 +42,7 @@
 
                 window.addEventListener('message', (event) => {
                     const message = event.data;
-                    if (
-                        event.source !== window
-                        || message?.source !== 'wordlistener-web'
-                        || message?.type !== 'GET_EXTENSION_WORDS'
-                    ) return;
+                    if (!isWebAppRequest(event, 'GET_EXTENSION_WORDS')) return;
 
                     const respond = (words, error) => {
                         window.postMessage({
@@ -64,11 +78,7 @@
 
                 window.addEventListener('message', (event) => {
                     const message = event.data;
-                    if (
-                        event.source !== window
-                        || message?.source !== 'wordlistener-web'
-                        || message?.type !== 'DELETE_EXTENSION_WORDS'
-                    ) return;
+                    if (!isWebAppRequest(event, 'DELETE_EXTENSION_WORDS')) return;
 
                     const respond = (ok, error) => {
                         window.postMessage({
@@ -112,11 +122,7 @@
                 // ayrıca proxy yapılandırmaya gerek kalmadan aynı kalite alınır.
                 window.addEventListener('message', (event) => {
                     const message = event.data;
-                    if (
-                        event.source !== window
-                        || message?.source !== 'wordlistener-web'
-                        || message?.type !== 'TRANSLATE_TEXT'
-                    ) return;
+                    if (!isWebAppRequest(event, 'TRANSLATE_TEXT')) return;
 
                     const respond = (payload) => {
                         window.postMessage({

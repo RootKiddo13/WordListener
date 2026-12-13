@@ -105,7 +105,7 @@ document.addEventListener("DOMContentLoaded", function () {
                                     <div class="word-main-row" style="display:flex; justify-content:space-between; align-items:flex-start; width:100%;">
                                     <div class="word-info">
                                     <div class="word-line">
-                                    <span class="word-text" title="Kopyalamak için tıkla">${word}</span>
+                                    <span class="word-text" title="Kopyalamak için tıkla">${escapedWord}</span>
                                     </div>
                                     ${displayMeaning ? `<span class="meaning-text">${displayMeaning}</span>` : ""}
                                     ${contextHtml}
