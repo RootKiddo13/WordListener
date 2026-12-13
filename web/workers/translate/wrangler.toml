@@ -1,0 +1,6 @@
+name = "wordlistener-translate"
+main = "src/index.js"
+compatibility_date = "2026-08-01"
+
+# wrangler secret put AZURE_TRANSLATOR_KEY
+# wrangler secret put AZURE_TRANSLATOR_REGION
