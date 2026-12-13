@@ -5,12 +5,12 @@ import vm from 'node:vm';
 
 const repoRoot = new URL('../', import.meta.url);
 const ENGINE_FILES = [
-    'flow-engine/utils.js',
-    'flow-engine/captions.js',
-    'flow-engine/alignment.js',
-    'flow-engine/translation.js',
-    'flow-engine/session.js',
-    'flow-engine/index.js'
+    'src/flow/engine/utils.js',
+    'src/flow/engine/captions.js',
+    'src/flow/engine/alignment.js',
+    'src/flow/engine/translation.js',
+    'src/flow/engine/session.js',
+    'src/flow/engine/index.js'
 ];
 let bridgeContext = null;
 
@@ -95,7 +95,7 @@ function createXmlDomParser() {
 }
 
 test('normalizes cues and derives missing end times', async () => {
-    const context = await loadScripts(['flow-engine/utils.js']);
+    const context = await loadScripts(['src/flow/engine/utils.js']);
     const cues = context.WL.FlowUtils.normalizeCueList([
         { id: 'first', start: 0, end: 1.5, text: ' Hello &amp; world ' },
         { id: 'second', start: 2, duration: 1, text: 'Next cue' }
@@ -108,7 +108,7 @@ test('normalizes cues and derives missing end times', async () => {
 });
 
 test('selects the latest active cue during overlap', async () => {
-    const context = await loadScripts(['flow-engine/utils.js']);
+    const context = await loadScripts(['src/flow/engine/utils.js']);
     const cues = [
         { id: 'wide', start: 0, end: 3, text: 'wide' },
         { id: 'specific', start: 1, end: 2, text: 'specific' }
@@ -120,7 +120,7 @@ test('selects the latest active cue during overlap', async () => {
 });
 
 test('tokenizes English while preserving punctuation text', async () => {
-    const context = await loadScripts(['flow-engine/utils.js']);
+    const context = await loadScripts(['src/flow/engine/utils.js']);
     const tokens = context.WL.FlowUtils.tokenizeEnglish("I can't—wait.");
 
     assert.deepEqual(
@@ -132,7 +132,7 @@ test('tokenizes English while preserving punctuation text', async () => {
 });
 
 test('alignment returns line-level tokens for the active cue', async () => {
-    const context = await loadScripts(['flow-engine/utils.js', 'flow-engine/alignment.js']);
+    const context = await loadScripts(['src/flow/engine/utils.js', 'src/flow/engine/alignment.js']);
     const alignment = context.WL.FlowAlignment.create({
         cues: [{ id: 'cue-1', start: 0, end: 2, text: 'Open the door.' }]
     });
@@ -145,7 +145,7 @@ test('alignment returns line-level tokens for the active cue', async () => {
 
 test('parses json3 caption events', async () => {
     const context = await loadScripts(
-        ['flow-engine/utils.js', 'flow-engine/captions.js'],
+        ['src/flow/engine/utils.js', 'src/flow/engine/captions.js'],
         {
             addEventListener() {},
             postMessage() {},
@@ -166,7 +166,7 @@ test('parses json3 caption events', async () => {
 test('prefetches current and look-ahead cues once', async () => {
     const calls = [];
     const context = await loadScripts(
-        ['flow-engine/translation.js'],
+        ['src/flow/engine/translation.js'],
         {
             WL: {
                 Translate: {
@@ -196,7 +196,7 @@ test('prefetches current and look-ahead cues once', async () => {
 test('cancels stale translation requests after a seek', async () => {
     let resolveRequest;
     const context = await loadScripts(
-        ['flow-engine/translation.js'],
+        ['src/flow/engine/translation.js'],
         {
             AbortController,
             WL: {
@@ -224,7 +224,7 @@ test('cancels stale translation requests after a seek', async () => {
 });
 
 test('sanitizes Flow UI preferences', async () => {
-    const context = await loadScripts(['flow-ui.js']);
+    const context = await loadScripts(['src/flow/flow-ui.js']);
 
     // Invalid values fall back to defaults.
     const fallback = context.WL.FlowUI.sanitizePreferences({
@@ -289,16 +289,16 @@ test('loads Flow UI before the Flow orchestrator', async () => {
     const scripts = manifest.content_scripts
         .flatMap((entry) => entry.js || []);
 
-    assert.ok(scripts.indexOf('flow-ui.js') >= 0);
-    assert.ok(scripts.indexOf('flow-engine/session.js') >= 0);
-    assert.ok(scripts.indexOf('flow-engine/index.js') >= 0);
-    assert.ok(scripts.indexOf('flow-ui.js') < scripts.indexOf('flow.js'));
-    assert.ok(scripts.indexOf('flow-engine/session.js') < scripts.indexOf('flow-engine/index.js'));
-    assert.ok(scripts.indexOf('flow-engine/index.js') < scripts.indexOf('flow.js'));
+    assert.ok(scripts.indexOf('src/flow/flow-ui.js') >= 0);
+    assert.ok(scripts.indexOf('src/flow/engine/session.js') >= 0);
+    assert.ok(scripts.indexOf('src/flow/engine/index.js') >= 0);
+    assert.ok(scripts.indexOf('src/flow/flow-ui.js') < scripts.indexOf('src/flow/flow.js'));
+    assert.ok(scripts.indexOf('src/flow/engine/session.js') < scripts.indexOf('src/flow/engine/index.js'));
+    assert.ok(scripts.indexOf('src/flow/engine/index.js') < scripts.indexOf('src/flow/flow.js'));
 });
 
 test('tracks watch session counters per video', async () => {
-    const context = await loadScripts(['flow-engine/session.js']);
+    const context = await loadScripts(['src/flow/engine/session.js']);
     const session = context.WL.FlowSession.create();
 
     session.begin('video-1');
@@ -335,7 +335,7 @@ test('tracks watch session counters per video', async () => {
 });
 
 test('parses xml caption payloads', async () => {
-    const context = await loadScripts(['flow-engine/utils.js', 'flow-engine/captions.js'], {
+    const context = await loadScripts(['src/flow/engine/utils.js', 'src/flow/engine/captions.js'], {
         addEventListener() {},
         postMessage() {},
         location: { origin: 'https://www.youtube.com' },
@@ -355,7 +355,7 @@ test('parses xml caption payloads', async () => {
 
 test('caption load fails safely when video id is missing', async () => {
     const context = await loadScripts(
-        ['flow-engine/utils.js', 'flow-engine/captions.js'],
+        ['src/flow/engine/utils.js', 'src/flow/engine/captions.js'],
         createYouTubeBridgeHandlers()
     );
 
@@ -386,7 +386,7 @@ test('english track discovery prefers manual captions over auto-generated', () =
 
 test('translation marks provider failure as error state', async () => {
     const context = await loadScripts(
-        ['flow-engine/translation.js'],
+        ['src/flow/engine/translation.js'],
         {
             WL: {
                 Translate: {
@@ -405,7 +405,7 @@ test('translation marks provider failure as error state', async () => {
 test('translation serves cached ready result without duplicate provider calls', async () => {
     let calls = 0;
     const context = await loadScripts(
-        ['flow-engine/translation.js'],
+        ['src/flow/engine/translation.js'],
         {
             WL: {
                 Translate: {
@@ -430,7 +430,7 @@ test('translation serves cached ready result without duplicate provider calls', 
 test('flow page bridge script is scoped to youtube hosts only', async () => {
     const manifest = JSON.parse(await readFile(new URL('manifest.json', repoRoot), 'utf8'));
     const bridgeEntry = manifest.content_scripts.find((entry) => (
-        Array.isArray(entry.js) && entry.js.includes('flow-page-bridge.js')
+        Array.isArray(entry.js) && entry.js.includes('src/flow/flow-page-bridge.js')
     ));
 
     assert.ok(bridgeEntry);
@@ -453,7 +453,7 @@ test('loads Flow engine facade after runtime modules', async () => {
 });
 
 test('overlay orchestrator consumes FlowEngine instead of loose modules', async () => {
-    const source = await readFile(new URL('flow.js', repoRoot), 'utf8');
+    const source = await readFile(new URL('src/flow/flow.js', repoRoot), 'utf8');
     assert.match(source, /WL\.FlowEngine/);
     assert.doesNotMatch(source, /WL\.FlowCaptions/);
     assert.doesNotMatch(source, /WL\.FlowAlignment/);
@@ -465,8 +465,8 @@ test('flow orchestrator does not boot outside youtube.com', async () => {
     const context = await loadScripts(
         [
             ...ENGINE_FILES,
-            'flow-ui.js',
-            'flow.js'
+            'src/flow/flow-ui.js',
+            'src/flow/flow.js'
         ],
         {
             location: { hostname: 'example.com', href: 'https://example.com/watch?v=abc' },

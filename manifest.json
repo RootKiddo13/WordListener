@@ -10,7 +10,7 @@
     "128": "icons/logoicon.png"
   },
   "action": {
-    "default_popup": "popup.html",
+    "default_popup": "src/popup/popup.html",
     "default_icon": "icons/logoicon.png"
   },
   "permissions": [
@@ -33,29 +33,29 @@
     "https://*.youtube.com/*"
   ],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "src/background/background.js"
   },
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
       "js": [
-        "translate-engine.js",
-        "content-script.js",
-        "quick-translate.js",
-        "flow-engine/utils.js",
-        "flow-engine/captions.js",
-        "flow-engine/alignment.js",
-        "flow-engine/translation.js",
-        "flow-engine/session.js",
-        "flow-engine/index.js",
-        "flow-ui.js",
-        "flow.js"
+        "src/shared/translate-engine.js",
+        "src/content/content-script.js",
+        "src/content/quick-translate.js",
+        "src/flow/engine/utils.js",
+        "src/flow/engine/captions.js",
+        "src/flow/engine/alignment.js",
+        "src/flow/engine/translation.js",
+        "src/flow/engine/session.js",
+        "src/flow/engine/index.js",
+        "src/flow/flow-ui.js",
+        "src/flow/flow.js"
       ],
       "run_at": "document_end"
     },
     {
       "matches": ["https://youtube.com/*", "https://*.youtube.com/*"],
-      "js": ["flow-page-bridge.js"],
+      "js": ["src/flow/flow-page-bridge.js"],
       "run_at": "document_start",
       "world": "MAIN"
     }

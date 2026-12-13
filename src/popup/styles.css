@@ -12,21 +12,21 @@
                                         --btn-text: #181926;
                                         --toggle-off: #494d64;
                                         --toggle-on: #8aadf4;
-                                        --theme-icon: url('icons/sun.png');
-                                        --settings-icon: url('icons/settings.png');
+                                        --theme-icon: url('/icons/sun.png');
+                                        --settings-icon: url('/icons/settings.png');
                                         --toast-bg: #313244;
                                         --toast-text: #cdd6f4;
                                         --undo-btn: #89dceb;
                                         --progress-bg: #f38ba8;
                                         /* CEFR Random Word Card action icons (dark theme) */
-                                        --cefr-random-icon-pronounce: url('icons/volume-up-white.png');
-                                        --cefr-random-icon-save: url('icons/star-outline.png');
-                                        --cefr-random-icon-new: url('icons/random-word.png');
+                                        --cefr-random-icon-pronounce: url('/icons/volume-up-white.png');
+                                        --cefr-random-icon-save: url('/icons/star-outline.png');
+                                        --cefr-random-icon-new: url('/icons/random-word.png');
                                         /* Main UI saved-word card (dark theme) */
-                                        --main-icon-pronounce: url('icons/volume-up-white.png');
+                                        --main-icon-pronounce: url('/icons/volume-up-white.png');
                                         --main-icon-pronounce-glow: rgba(138, 173, 244, 0.34);
                                         --main-icon-pronounce-opacity: 0.84;
-                                        --example-shuffle-icon: url('icons/shuffle.png');
+                                        --example-shuffle-icon: url('/icons/shuffle.png');
                                         --example-regenerate-glow: rgba(245, 169, 127, 0.55);
                                     }
                                     [data-theme="light"] {
@@ -42,21 +42,21 @@
                                         --btn-text: #ffffff;
                                         --toggle-off: #ccd0da;
                                         --toggle-on: #1e66f5;
-                                        --theme-icon: url('icons/moon.png');
-                                        --settings-icon: url('icons/settings.png');
+                                        --theme-icon: url('/icons/moon.png');
+                                        --settings-icon: url('/icons/settings.png');
                                         --toast-bg: #e6e9ef;
                                         --toast-text: #4c4f69;
                                         --undo-btn: #1e66f5;
                                         --progress-bg: #d20f39;
                                         /* CEFR Random Word Card action icons (light theme) */
-                                        --cefr-random-icon-pronounce: url('icons/volume-up.png');
-                                        --cefr-random-icon-save: url('icons/star-outline.png');
-                                        --cefr-random-icon-new: url('icons/random-word.png');
+                                        --cefr-random-icon-pronounce: url('/icons/volume-up.png');
+                                        --cefr-random-icon-save: url('/icons/star-outline.png');
+                                        --cefr-random-icon-new: url('/icons/random-word.png');
                                         /* Main UI saved-word card (light theme) */
-                                        --main-icon-pronounce: url('icons/volume-up.png');
+                                        --main-icon-pronounce: url('/icons/volume-up.png');
                                         --main-icon-pronounce-glow: rgba(30, 102, 245, 0.22);
                                         --main-icon-pronounce-opacity: 0.82;
-                                        --example-shuffle-icon: url('icons/shuffle.png');
+                                        --example-shuffle-icon: url('/icons/shuffle.png');
                                         --example-regenerate-glow: rgba(254, 100, 11, 0.45);
                                     }
 
@@ -716,11 +716,11 @@
                                     }
 
                                     .manual-order-btn[data-order-direction="up"] {
-                                        background-image: url('icons/uparrow.png');
+                                        background-image: url('/icons/uparrow.png');
                                     }
 
                                     .manual-order-btn[data-order-direction="down"] {
-                                        background-image: url('icons/downarrow.png');
+                                        background-image: url('/icons/downarrow.png');
                                     }
 
                                     .manual-order-btn:disabled {
@@ -1296,7 +1296,7 @@
                                         height: 25px;
                                         border: none;
                                         background: transparent;
-                                        background-image: url('icons/pencil.png');
+                                        background-image: url('/icons/pencil.png');
                                         background-size: 16px 16px;
                                         background-repeat: no-repeat;
                                         background-position: center;
@@ -1585,7 +1585,7 @@
 
                                     .expand-trigger {
                                         width: 40px; height: 12px; background: transparent;
-                                        background-image: url('icons/down-arrow.png');
+                                        background-image: url('/icons/down-arrow.png');
                                         background-size: contain; background-repeat: no-repeat; background-position: center;
                                         margin: 8px auto 0 auto; cursor: pointer; opacity: 0.3; transition: opacity 0.2s, transform 0.2s;
                                     }
@@ -1689,7 +1689,7 @@
                                         min-width: 25px;
                                         border: none;
                                         background: transparent;
-                                        background-image: url('icons/info.png');
+                                        background-image: url('/icons/info.png');
                                         background-size: 16px 16px;
                                         background-repeat: no-repeat;
                                         background-position: center;
@@ -1766,7 +1766,7 @@
                                         min-width: 25px;
                                         border: none;
                                         background: transparent;
-                                        background-image: url('icons/approximation.png');
+                                        background-image: url('/icons/approximation.png');
                                         background-size: 22px 22px;
                                         background-repeat: no-repeat;
                                         background-position: center;
@@ -1891,7 +1891,7 @@
                                     .play-btn:active {
                                         filter: drop-shadow(0 0 6px var(--main-icon-pronounce-glow)) brightness(0.98);
                                     }
-                                    .delete-btn { background-image: url('icons/trash-red.png'); }
+                                    .delete-btn { background-image: url('/icons/trash-red.png'); }
                                     .fav-btn:hover { transform: scale(1.25); }
 
                                     /* ANA ÜST BUTONLAR */
@@ -1917,7 +1917,7 @@
                                     #tagFilterBtn {
                                         cursor: pointer;
                                         opacity: 0.75;
-                                        background-image: url('icons/addtag.png');
+                                        background-image: url('/icons/addtag.png');
                                         background-size: 14px 14px;
                                     }
                                     #tagFilterBtn.is-active {
@@ -1927,7 +1927,7 @@
                                     }
 
                                     #translateBtn {
-                                        background-image: url('icons/translate.png');
+                                        background-image: url('/icons/translate.png');
                                         background-size: 16px 16px;
                                         opacity: 0.85;
                                     }
@@ -1939,9 +1939,9 @@
                                     }
 
                                     /* Header Button Icons */
-                                    #filterFavBtn { background-image: url('icons/star-outline.png'); }
-                                    #filterFavBtn.is-active { background-image: url('icons/star.png'); }
-                                    #hubBtn { background-image: url('icons/hub-icon.png'); }
+                                    #filterFavBtn { background-image: url('/icons/star-outline.png'); }
+                                    #filterFavBtn.is-active { background-image: url('/icons/star.png'); }
+                                    #hubBtn { background-image: url('/icons/hub-icon.png'); }
                                     #themeBtn { background-image: var(--theme-icon); }
                                     #openSettingsBtn { background-image: var(--settings-icon); }
                                     #tagFilterBtn { background-size: 14px 14px; }
@@ -3052,7 +3052,7 @@
                                     /* Bind theme-aware icon assets to each action button */
                                     #cefr-random-btn-pronounce .cefr-random-learning-card__btn-icon { background-image: var(--cefr-random-icon-pronounce); }
                                     #cefr-random-btn-save .cefr-random-learning-card__btn-icon { background-image: var(--cefr-random-icon-save); }
-                                    #cefr-random-btn-random .cefr-random-learning-card__btn-icon { background-image: url('icons/shuffle.png'); }
+                                    #cefr-random-btn-random .cefr-random-learning-card__btn-icon { background-image: url('/icons/shuffle.png'); }
                                     #cefr-random-btn-new .cefr-random-learning-card__btn-icon { background-image: var(--cefr-random-icon-new); }
 
                                     /* Subtle click pop/glow for Random Word save button */
@@ -3442,7 +3442,7 @@
                                         height: 25px;
                                         border: none;
                                         background: transparent;
-                                        background-image: url('icons/addtag.png');
+                                        background-image: url('/icons/addtag.png');
                                         background-size: 16px 16px;
                                         background-repeat: no-repeat;
                                         background-position: center;

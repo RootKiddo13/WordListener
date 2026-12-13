@@ -1,10 +1,12 @@
                             <!DOCTYPE html>
                             <html lang="tr" data-theme="dark" class="wl-boot">
                             <head>
+    <!-- Resolve relative paths (icons/, lib/, src/) from the extension root -->
+    <base href="/">
                                 <meta charset="UTF-8">
                                 <title>WordListener</title>
                                 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
-                                <link rel="stylesheet" href="styles.css">
+                                <link rel="stylesheet" href="src/popup/styles.css">
                                 <script src="lib/jspdf.umd.min.js"></script>
                                 <script src="lib/jspdf.plugin.autotable.min.js"></script>
                                 <script src="lib/jspdf-init.js"></script>
@@ -517,28 +519,28 @@
                                     </div>
                                 </div>
 
-                                <script src="translate-engine.js"></script>
-                                <script src="core.js"></script>
-                                <script src="overlay-motion.js"></script>
-                                <script src="boot-motion.js"></script>
-                                <script src="word-data.js"></script>
-                                <script src="cefr-widgets.js"></script>
-                                <script src="cefr-system.js"></script>
-                                <script src="theme-archive.js"></script>
-                                <script src="search.js"></script>
-                                <script src="translate.js"></script>
-                                <script src="api.js"></script>
-                                <script src="note-manager.js"></script>
-                                <script src="saved-words.js"></script>
-                                <script src="other-meanings.js"></script>
-                                <script src="detailed-meaning.js"></script>
-                                <script src="synonyms.js"></script>
-                                <script src="tags.js"></script>
-                                <script src="word-list-renderer.js"></script>
-                                <script src="quiz.js"></script>
-                                <script src="export-import.js"></script>
-                                <script src="events.js"></script>
-                                <script src="match-game.js"></script>
-                                <script src="init.js"></script>
+                                <script src="src/shared/translate-engine.js"></script>
+                                <script src="src/popup/core/core.js"></script>
+                                <script src="src/popup/core/overlay-motion.js"></script>
+                                <script src="src/popup/core/boot-motion.js"></script>
+                                <script src="src/popup/core/word-data.js"></script>
+                                <script src="src/popup/features/cefr-widgets.js"></script>
+                                <script src="src/popup/features/cefr-system.js"></script>
+                                <script src="src/popup/core/theme-archive.js"></script>
+                                <script src="src/popup/features/search.js"></script>
+                                <script src="src/popup/features/translate.js"></script>
+                                <script src="src/popup/core/api.js"></script>
+                                <script src="src/popup/features/note-manager.js"></script>
+                                <script src="src/popup/core/saved-words.js"></script>
+                                <script src="src/popup/features/other-meanings.js"></script>
+                                <script src="src/popup/features/detailed-meaning.js"></script>
+                                <script src="src/popup/features/synonyms.js"></script>
+                                <script src="src/popup/features/tags.js"></script>
+                                <script src="src/popup/core/word-list-renderer.js"></script>
+                                <script src="src/popup/features/quiz.js"></script>
+                                <script src="src/popup/features/export-import.js"></script>
+                                <script src="src/popup/core/events.js"></script>
+                                <script src="src/popup/features/match-game.js"></script>
+                                <script src="src/popup/core/init.js"></script>
                             </body>
                             </html>

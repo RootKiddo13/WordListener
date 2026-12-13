@@ -503,7 +503,7 @@ async function kelimeyiGonder(
 function ikonAnimasyonu() {
     // İkonu Pembe (logopink.png) yap
     chrome.action.setIcon({
-        path: "icons/logopink.png"
+        path: "/icons/logopink.png"
     }, () => {
         if (chrome.runtime.lastError) {
             console.error("Pembe logo hatası:", chrome.runtime.lastError);
@@ -513,7 +513,7 @@ function ikonAnimasyonu() {
         // 800 milisaniye sonra orijinal haline (logoicon.png) geri döndür
         setTimeout(() => {
             chrome.action.setIcon({
-                path: "icons/logoicon.png"
+                path: "/icons/logoicon.png"
             }, () => {
                 if (chrome.runtime.lastError) {
                     console.error("Orijinal logo hatası:", chrome.runtime.lastError);
@@ -535,7 +535,7 @@ async function playAudioViaOffscreen(text) {
     if (contexts.length === 0) {
         // Create a new offscreen document
         await chrome.offscreen.createDocument({
-            url: 'offscreen.html',
+            url: 'src/background/offscreen.html',
             reasons: ['AUDIO_PLAYBACK'],
             justification: 'Playing word pronunciation audio streams without webpage CSP restrictions'
         });
