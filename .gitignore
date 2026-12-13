@@ -3,3 +3,8 @@ scripts/word-db/sources/
 scripts/word-db/dist/
 *.db
 .DS_Store
+
+# Local only
+tmp/
+AGENTS.md
+.cursor/
