@@ -1,7 +1,10 @@
-# WordListenerWeb
-
-WordListener’ın V4 web uygulaması.
-
-Planning, specs, tasks ve design dokümanları `SecondBrain` içinde tutulur.
-
-Implementation bu repository içinde yapılır.
+# WordListener Web
+
+The WordListener web app. See the [root README](../README.md) for features, setup and the repository layout.
+
+```bash
+npm install
+npm run dev      # http://localhost:5173
+npm test
+npm run build
+```

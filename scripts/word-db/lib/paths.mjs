@@ -5,17 +5,17 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /** scripts/word-db */
 export const ROOT = path.resolve(__dirname, '..');
-/** Word_Listener repo root */
+/** Monorepo root */
 export const REPO = path.resolve(ROOT, '../..');
-/** Word_Listener_Web sibling */
-export const WEB_REPO = path.resolve(REPO, '../Word_Listener_Web');
+/** Web app (monorepo web/) */
+export const WEB_REPO = path.join(REPO, 'web');
 
 export const SOURCES = path.join(ROOT, 'sources');
 export const DIST = path.join(ROOT, 'dist');
 export const DB_PATH = path.join(DIST, 'words.db');
 export const EXPORT_DIR = path.join(DIST, 'export');
 
-export const EXT_WORDS_DIR = path.join(REPO, 'data', 'words');
+export const EXT_WORDS_DIR = path.join(REPO, 'extension', 'data', 'words');
 export const WEB_CATALOG = path.join(WEB_REPO, 'public', 'data', 'word-catalog.json');
 export const WEB_WORDS_DIR = path.join(WEB_REPO, 'public', 'data', 'words');
 

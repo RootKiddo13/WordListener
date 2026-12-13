@@ -10,4 +10,8 @@ AGENTS.md
 .cursor/
 .vscode/
 *.code-workspace
-data/.directory
+.directory
+
+# Web app (web/ has its own .gitignore too)
+web/workers/translate/.wrangler/
+web/prompts/

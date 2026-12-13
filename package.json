@@ -6,7 +6,11 @@
     "build:word-db": "node scripts/word-db/build.mjs",
     "build:word-db:enrich": "node scripts/word-db/build.mjs --enrich",
     "build:word-db:deploy": "node scripts/word-db/build.mjs --deploy",
-    "test:flow": "node --test tests/flow.test.mjs",
-    "test:flow:gate": "node --test tests/flow.test.mjs"
+    "test:extension": "node --test extension/tests/flow.test.mjs",
+    "test:flow": "node --test extension/tests/flow.test.mjs",
+    "web:install": "npm --prefix web install",
+    "web:dev": "npm --prefix web run dev",
+    "web:build": "npm --prefix web run build",
+    "web:test": "npm --prefix web test"
   }
 }

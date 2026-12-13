@@ -5,3 +5,5 @@ dist
 !.env.example
 *.local
 scripts/catalog-raw
+.wrangler/
+prompts/
